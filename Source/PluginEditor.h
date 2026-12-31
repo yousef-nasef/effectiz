@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "ui/AtmosRiserView.h"
 #include "ui/EffectizLookAndFeel.h"
 #include "ui/FxDockComponent.h"
 #include "ui/HeaderBar.h"
@@ -34,6 +35,8 @@ private:
     effectiz::ui::WaveformCanvas waveformCanvas_;
     effectiz::ui::PresetsPanel presetsPanel_;
     effectiz::ui::FxDockComponent fxDock_;
+    effectiz::ui::AtmosRiserView atmosRiserView_;
+    int activeTab_ = 0;
 
     std::unique_ptr<juce::FileChooser> fileChooser_;
 

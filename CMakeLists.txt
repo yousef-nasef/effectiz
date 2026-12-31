@@ -50,12 +50,14 @@ target_sources(Effectiz
         Source/dsp/DemonEngine.h
         Source/dsp/DoublerEngine.h
         Source/dsp/RiserEngine.h
+        Source/dsp/AtmosRiserEngine.h
         Source/dsp/EffectizEngine.h
         Source/ui/EffectizLookAndFeel.h
         Source/ui/HeaderBar.h
         Source/ui/WaveformCanvas.h
         Source/ui/PresetsPanel.h
         Source/ui/FxDockComponent.h
+        Source/ui/AtmosRiserView.h
         Source/PluginProcessor.h
         Source/PluginProcessor.cpp
         Source/PluginEditor.h

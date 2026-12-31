@@ -1,4 +1,5 @@
 #include <JuceHeader.h>
+#include "dsp/AtmosRiserEngine.h"
 #include "dsp/EffectizEngine.h"
 #include "model/FxTypes.h"
 #include "model/PresetLibrary.h"
@@ -140,7 +141,10 @@ int main()
                   << " diffVsDry=" << diff << "\n";
 
         check(healthy, juce::String(getFxName(fx)) + " finite & bounded (peak <= 1.05)");
-        check(diff > 0.01, juce::String(getFxName(fx)) + " produces audible wet change");
+        const double minDiff = (fx == FxType::Riser) ? 0.10 : 0.01;
+        check(diff > minDiff, juce::String(getFxName(fx)) + " produces strong audible wet change");
+        if (fx == FxType::Riser)
+            check(peak >= 0.25f && peak <= 1.05f, "Draw-tab RISER peak in musical range (0.25..1.05)");
     }
 
     // 2. Test overlapping multi-FX regions (Stutter + Throw + Reverse + Riser)
@@ -281,6 +285,175 @@ int main()
         for (int i = 0; i < 2048; ++i)
             maxRead = juce::jmax(maxRead, std::abs(readL[static_cast<size_t>(i)]));
         check(maxRead > 0.4f, "Late DAW capture playback at beat 64 produces non-zero audio");
+    }
+
+    // 7. Draw-tab RISER in a SILENT GAP before vocal (lookahead synthesis!)
+    {
+        TimelineAudioStore store;
+        store.prepare(kSampleRate);
+        const int64_t vocalStart = store.beatToSample(4.0, kBpm);
+        store.writeLiveBlock(vocalStart, dryFull, dryFull.getNumSamples());
+
+        RegionSnapshot snap;
+        FxRegion reg;
+        reg.id = 900;
+        reg.type = FxType::Riser;
+        reg.startBeat = 0.0;
+        reg.endBeat = 4.0;
+        reg.presetIndex = 0; // Classic Swell
+        snap.add(reg);
+
+        effectiz::dsp::EffectizEngine engine;
+        engine.prepare(kSampleRate);
+        engine.rebuildReverseCache(store, snap, presets, kBpm);
+
+        const int gapSamples = static_cast<int>(store.beatToSample(4.0, kBpm));
+        juce::AudioBuffer<float> buf(2, gapSamples);
+        buf.clear(); // completely silent gap before vocal!
+        engine.processBlock(buf, 0.0, kBpm, snap, presets, fullMix, 1.0f, true, 0);
+
+        float peak = 0.0f;
+        double rmsAll = 0.0, rmsFirst = 0.0, rmsSecond = 0.0;
+        const int half = gapSamples / 2;
+        for (int i = 0; i < gapSamples; ++i)
+        {
+            const float s = buf.getSample(0, i);
+            peak = juce::jmax(peak, std::abs(s));
+            rmsAll += static_cast<double>(s) * s;
+            if (i < half) rmsFirst += static_cast<double>(s) * s;
+            else          rmsSecond += static_cast<double>(s) * s;
+        }
+        rmsFirst = std::sqrt(rmsFirst / half);
+        rmsSecond = std::sqrt(rmsSecond / juce::jmax(1, gapSamples - half));
+        std::cout << "  -> RISER Silent-Gap Lookahead | peak=" << peak
+                  << " firstHalfRms=" << rmsFirst << " secondHalfRms=" << rmsSecond << "\n";
+        check(peak > 0.25f && peak <= 1.05f, "RISER silent-gap lookahead produces strong vocal swell");
+        check(rmsSecond > rmsFirst * 1.4, "RISER silent-gap swell rises clearly from left to right");
+    }
+
+    // 8. Draw-tab RISER live real-time fallback (no lookahead cache)
+    {
+        RegionSnapshot snap;
+        FxRegion reg;
+        reg.id = 901;
+        reg.type = FxType::Riser;
+        reg.startBeat = 0.5;
+        reg.endBeat = 5.5;
+        reg.presetIndex = 4; // Pitch Climb
+        snap.add(reg);
+
+        effectiz::dsp::EffectizEngine engine;
+        engine.prepare(kSampleRate);
+        juce::AudioBuffer<float> wet(dryFull);
+        constexpr int kBlock = 512;
+        for (int pos = 0; pos < wet.getNumSamples(); pos += kBlock)
+        {
+            const int n = juce::jmin(kBlock, wet.getNumSamples() - pos);
+            juce::AudioBuffer<float> view(wet.getArrayOfWritePointers(), 2, pos, n);
+            const double startBeat = (static_cast<double>(pos) / kSampleRate) * (kBpm / 60.0);
+            engine.processBlock(view, startBeat, kBpm, snap, presets, fullMix, 1.0f, false, pos);
+        }
+        float peak = 0.0f; double rms = 0.0;
+        const bool ok8 = checkSignalHealth(wet, peak, rms);
+        const double diff = computeDiffRms(dryFull, wet);
+        std::cout << "  -> RISER Live Fallback | peak=" << peak << " diffVsDry=" << diff << "\n";
+        check(ok8, "RISER live fallback finite & bounded");
+        check(diff > 0.08, "RISER live fallback produces strong audible change");
+    }
+
+    // 9. Dedicated AtmosRiserEngine complete suite @ 130 BPM
+    {
+        constexpr double riserBpm = 130.0;
+        effectiz::dsp::AtmosRiserEngine ar;
+        ar.prepare(kSampleRate);
+
+        // Live vocal auto-capture feed
+        ar.feedLiveAudio(dryFull, dryFull.getNumSamples());
+        check(ar.needsRebuild(), "AtmosRiser auto-capture triggered & flagged rebuild");
+
+        // Test all 5 bar lengths (1/4, 1/2, 1, 2, 4 bars)
+        for (int lenIdx = 0; lenIdx < 5; ++lenIdx)
+        {
+            auto s = ar.getSettings();
+            s.lengthIdx = lenIdx;
+            s.fxEnabled = false;
+            ar.setSettings(s, true);
+            const bool ok = ar.rebuildRiser(riserBpm);
+            const auto peaks = ar.getWaveformPeaks();
+            float maxP = 0.0f;
+            for (float v : peaks) maxP = juce::jmax(maxP, v);
+            check(ok && maxP > 0.5f,
+                  juce::String("AtmosRiser builds cleanly for ") + effectiz::dsp::getAtmosRiserLengthLabel(lenIdx));
+        }
+
+        // RAW vs FX (PHONE + CHORUS + TREMOLO 1/8) produces distinct audio & exact WAV export
+        auto sRaw = ar.getSettings();
+        sRaw.lengthIdx = 1; // 1/2 bar @ 130 BPM
+        sRaw.fxEnabled = false;
+        ar.setSettings(sRaw, true);
+        ar.rebuildRiser(riserBpm);
+        const auto rawPeaks = ar.getWaveformPeaks();
+
+        auto sFx = sRaw;
+        sFx.fxEnabled = true;
+        sFx.phoneEnabled = true;
+        sFx.chorusEnabled = true;
+        sFx.tremoloEnabled = true;
+        sFx.tremoloMix = 1.0f;
+        sFx.tremoloTimingIdx = 2; // 1/8
+        ar.setSettings(sFx, true);
+        ar.rebuildRiser(riserBpm);
+        const auto fxPeaks = ar.getWaveformPeaks();
+
+        float peakDiff = 0.0f;
+        for (size_t i = 0; i < rawPeaks.size(); ++i)
+            peakDiff += std::abs(rawPeaks[i] - fxPeaks[i]);
+        peakDiff /= static_cast<float>(rawPeaks.size());
+        std::cout << "  -> AtmosRiser RAW vs FX avgPeakDiff=" << peakDiff << "\n";
+        check(peakDiff > 0.05f, "AtmosRiser FX (Phone+Chorus+Tremolo) visibly & audibly differs from RAW");
+
+        // Audition playback & loop wrap
+        ar.setLooping(true);
+        ar.setListening(true);
+        juce::AudioBuffer<float> aud(2, 1024);
+        aud.clear();
+        ar.renderAuditionBlock(aud, 1024, 1.0f);
+        float audPeak = 0.0f; double audRms = 0.0;
+        check(checkSignalHealth(aud, audPeak, audRms) && audRms > 0.005,
+              "AtmosRiser LISTEN audition outputs clean non-silent audio");
+
+        // Export 24-bit WAV and verify exact tempo-synced sample count
+        const auto outWav = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                .getChildFile("atmosriser_selftest.wav");
+        juce::String err;
+        const bool expOk = ar.exportRiserWav(outWav, riserBpm, err);
+        const int64_t expectedSamples = static_cast<int64_t>(std::llround(2.0 * (60.0 / riserBpm) * kSampleRate));
+        if (expOk)
+        {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(outWav));
+            const bool lenMatch = reader != nullptr
+                               && reader->numChannels == 2
+                               && std::abs(reader->lengthInSamples - expectedSamples) <= 4;
+            check(lenMatch, "AtmosRiser exported 24-bit WAV matches exact 1/2 bar @ 130 BPM length");
+            outWav.deleteFile();
+        }
+        else
+        {
+            check(false, "AtmosRiser WAV export failed: " + err);
+        }
+    }
+
+    // 10. Verify expanded PresetLibrary counts across all 7 FX modules
+    {
+        check(static_cast<int>(presets.getPresets(FxType::Throw).size())   >= 20, "THROW has >= 20 presets (+ 4x6 matrix)");
+        check(static_cast<int>(presets.getPresets(FxType::Reverse).size()) >= 12, "REVERSE has >= 12 presets");
+        check(static_cast<int>(presets.getPresets(FxType::Stutter).size()) >= 12, "STUTTER has >= 12 presets");
+        check(static_cast<int>(presets.getPresets(FxType::Tape).size())    >= 12, "TAPE has >= 12 presets");
+        check(static_cast<int>(presets.getPresets(FxType::Demon).size())   >= 12, "DEMON has >= 12 presets");
+        check(static_cast<int>(presets.getPresets(FxType::Doubler).size()) >= 12, "DOUBLER has >= 12 presets");
+        check(static_cast<int>(presets.getPresets(FxType::Riser).size())   >= 12, "RISER has >= 12 presets");
     }
 
     std::cout << "\n=== Effectiz Self-Test Finished | Failures: " << failures << " ===\n";

@@ -53,11 +53,13 @@ public:
                              double bpm)
     {
         reverseEngine_.rebuildCacheFromStore(store, snapshot, presets, bpm);
+        riserEngine_.rebuildCacheFromStore(store, snapshot, presets, bpm);
     }
 
     void invalidateReverseCache() noexcept
     {
         reverseEngine_.invalidateCache();
+        riserEngine_.invalidateCache();
     }
 
     void processBlock(juce::AudioBuffer<float>& buffer,
@@ -250,20 +252,36 @@ public:
                 curR += thR * globalThrowMix * 0.85f;
             }
 
-            // 7. RISER (Vocal Riser with sweeping filter, pitch climb, freeze wash & tail)
+            // 7. RISER (Vocal Riser: true lookahead reverse-reverb swell + opening LP + FX, or live fallback)
             {
                 const auto* r = active[static_cast<size_t>(FxType::Riser)];
-                const RiserParams p = r ? presets.getPresetOrDefault(FxType::Riser, r->presetIndex).riserP
-                                        : RiserParams{};
                 float rsL = 0.0f, rsR = 0.0f;
-                riserEngine_.processSample(dryL, dryR, r != nullptr, r ? r->id : 0,
-                                           activeProg[static_cast<size_t>(FxType::Riser)],
-                                           p, safeBpm, rsL, rsR);
-                const float rsMix = r ? (static_cast<float>(activeEnv[static_cast<size_t>(FxType::Riser)])
-                                         * effectiveMix(FxType::Riser))
-                                      : juce::jlimit(0.0f, 1.0f, moduleMix[static_cast<size_t>(FxType::Riser)]);
-                curL += rsL * rsMix;
-                curR += rsR * rsMix;
+                bool usedRiserCache = false;
+                if (useReverseCache)
+                    usedRiserCache = riserEngine_.readCachedSample(timelineSample, rsL, rsR);
+
+                if (usedRiserCache)
+                {
+                    riserEngine_.pushDrySample(dryL, dryR);
+                    const float m = (r != nullptr)
+                        ? effectiveMix(FxType::Riser)
+                        : juce::jlimit(0.0f, 1.0f, moduleMix[static_cast<size_t>(FxType::Riser)]);
+                    curL += rsL * m * 0.92f;
+                    curR += rsR * m * 0.92f;
+                }
+                else
+                {
+                    const RiserParams p = r ? presets.getPresetOrDefault(FxType::Riser, r->presetIndex).riserP
+                                            : RiserParams{};
+                    riserEngine_.processSample(dryL, dryR, r != nullptr, r ? r->id : 0,
+                                               activeProg[static_cast<size_t>(FxType::Riser)],
+                                               p, safeBpm, rsL, rsR);
+                    const float rsMix = r ? (static_cast<float>(activeEnv[static_cast<size_t>(FxType::Riser)])
+                                             * effectiveMix(FxType::Riser))
+                                          : juce::jlimit(0.0f, 1.0f, moduleMix[static_cast<size_t>(FxType::Riser)]);
+                    curL += rsL * rsMix;
+                    curR += rsR * rsMix;
+                }
             }
 
             // Output gain + transparent soft limiter

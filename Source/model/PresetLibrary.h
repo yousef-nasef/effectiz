@@ -79,14 +79,18 @@ struct RiserParams
     float pitchStartSt = 0.0f;
     float pitchEndSt = 12.0f;
     float filterStartHz = 360.0f;
-    float filterEndHz = 7800.0f;
-    float resonance = 1.8f;
+    float filterEndHz = 12000.0f;
+    float resonance = 1.4f;
     float reverbDecay = 0.92f;
     float freezeAmount = 0.85f;
     float stereoSpread = 0.95f;
     bool gateBuild = false;
     bool dropImpact = false;
-    float reverseLayer = 0.35f;
+    float reverseLayer = 0.45f;
+    float tremoloMix = 0.0f;
+    int tremoloTimingIdx = 2; // 0: 1/2, 1: 1/4, 2: 1/8, 3: 1/8T, 4: 1/16, 5: 1/32
+    float phoneMix = 0.0f;
+    float chorusMix = 0.0f;
 };
 
 struct PresetEntry
@@ -200,7 +204,7 @@ public:
             case FxType::Tape:    return { "ALL", "STOP", "HALF", "FAVS" };
             case FxType::Demon:   return { "ALL", "FAVS" };
             case FxType::Doubler: return { "ALL", "FAVS" };
-            case FxType::Riser:   return { "ALL", "SWELL", "BUILD", "FAVS" };
+            case FxType::Riser:   return { "ALL", "SWELL", "BUILD", "FX", "FAVS" };
             default:              return { "ALL", "FAVS" };
         }
     }
@@ -230,7 +234,6 @@ public:
         auto root = std::make_unique<juce::XmlElement>("PresetLibrary");
         for (int t = 0; t < kNumFxTypes; ++t)
         {
-            const auto fx = static_cast<FxType>(t);
             const auto& list = presets_[static_cast<size_t>(t)];
             for (int i = 0; i < static_cast<int>(list.size()); ++i)
             {
@@ -345,73 +348,119 @@ private:
 
     void populateFactoryPresets()
     {
-        // THROW (non-matrix categories; CLASSIC uses interactive 4x6 matrix directly)
+        // THROW (20 non-matrix presets + interactive 4x6 CLASSIC matrix = 44 options!)
         addThrow("Tight Slap",     "SLAP",    { 0.22f, 280.0f, 5200.0f, 0.14f, 0.08f, 0.35f, 0.05f, 0.25f });
         addThrow("Wide Slap",      "SLAP",    { 0.30f, 220.0f, 6800.0f, 0.12f, 0.14f, 0.90f, 0.12f, 0.33f });
         addThrow("Vintage Slap",   "SLAP",    { 0.28f, 340.0f, 2900.0f, 0.36f, 0.16f, 0.20f, 0.20f, 0.28f });
         addThrow("Dirty Slap",     "SLAP",    { 0.35f, 520.0f, 2400.0f, 0.55f, 0.10f, 0.45f, 0.15f, 0.25f });
+        addThrow("Crisp 1/16",     "SLAP",    { 0.18f, 320.0f, 9200.0f, 0.05f, 0.06f, 0.55f, 0.04f, 0.25f });
+        addThrow("Phone Slap",     "SLAP",    { 0.32f, 620.0f, 2300.0f, 0.48f, 0.12f, 0.35f, 0.08f, 0.33f });
+
         addThrow("Hall Throw",     "VERB",    { 0.52f, 260.0f, 6200.0f, 0.08f, 0.78f, 0.65f, 0.16f, 1.00f });
         addThrow("Plate Throw",    "VERB",    { 0.46f, 340.0f, 8200.0f, 0.10f, 0.68f, 0.75f, 0.12f, 0.75f });
         addThrow("Shimmer Throw",  "VERB",    { 0.58f, 300.0f, 9500.0f, 0.05f, 0.85f, 0.85f, 0.28f, 1.00f });
         addThrow("Cathedral",      "VERB",    { 0.68f, 200.0f, 4400.0f, 0.08f, 0.92f, 0.80f, 0.24f, 2.00f });
+        addThrow("Dark Cave",      "VERB",    { 0.62f, 180.0f, 2200.0f, 0.18f, 0.88f, 0.72f, 0.20f, 1.50f });
+        addThrow("Airy Cloud",     "VERB",    { 0.54f, 420.0f, 11000.0f,0.04f, 0.90f, 0.95f, 0.30f, 1.00f });
+
         addThrow("Ping Pong 1/8",  "SPECIAL", { 0.54f, 240.0f, 6000.0f, 0.14f, 0.18f, 1.00f, 0.10f, 0.50f });
+        addThrow("Ping Pong 1/4",  "SPECIAL", { 0.56f, 240.0f, 5600.0f, 0.16f, 0.26f, 1.00f, 0.12f, 1.00f });
         addThrow("Dotted Space",   "SPECIAL", { 0.60f, 220.0f, 6500.0f, 0.12f, 0.58f, 0.92f, 0.26f, 0.75f });
         addThrow("Reverse Echo",   "SPECIAL", { 0.55f, 320.0f, 4200.0f, 0.20f, 0.48f, 0.75f, 0.30f, 1.50f });
         addThrow("Dub Wash",       "SPECIAL", { 0.76f, 300.0f, 2100.0f, 0.42f, 0.45f, 0.82f, 0.34f, 1.00f });
+        addThrow("Triplet Bounce", "SPECIAL", { 0.52f, 280.0f, 6200.0f, 0.14f, 0.24f, 0.95f, 0.10f, 0.667f });
+        addThrow("Cassette Tail",  "SPECIAL", { 0.64f, 360.0f, 3100.0f, 0.38f, 0.32f, 0.60f, 0.42f, 0.75f });
+        addThrow("Mega Tail 1/2",  "SPECIAL", { 0.72f, 220.0f, 4800.0f, 0.12f, 0.64f, 0.88f, 0.20f, 2.00f });
 
-        // REVERSE
+        // REVERSE (14 presets)
         addReverse("Starting Point",  "SHORT",  { 1.0f, 0.62f, 0.58f, 0.42f, 0.00f, 0.82f });
         addReverse("Quick Flutter",   "SHORT",  { 0.5f, 0.44f, 0.72f, 0.35f, 0.05f, 0.78f });
-        addReverse("Quick Rush",      "SHORT",  { 0.75f, 0.52f, 0.80f, 0.28f, 0.00f, 0.90f });
+        addReverse("Quick Rush",      "SHORT",  { 0.75f,0.52f, 0.80f, 0.28f, 0.00f, 0.90f });
+        addReverse("Snappy Pull",     "SHORT",  { 0.5f, 0.38f, 0.68f, 0.40f, 0.00f, 0.70f });
+        addReverse("Tight Ghost",     "SHORT",  { 0.75f,0.56f, 0.50f, 0.48f, 0.00f, 0.85f });
         addReverse("Half Bar Smooth", "LONG",   { 2.0f, 0.78f, 0.50f, 0.52f, 0.00f, 0.88f });
         addReverse("Half Bar Bright", "LONG",   { 2.0f, 0.76f, 0.88f, 0.20f, 0.10f, 0.95f });
         addReverse("One Bar Smooth",  "LONG",   { 4.0f, 0.88f, 0.48f, 0.56f, 0.00f, 0.92f });
+        addReverse("Two Bar Epic",    "LONG",   { 8.0f, 0.94f, 0.62f, 0.40f, 0.12f, 1.00f });
         addReverse("One Bar Bright",  "COLOUR", { 4.0f, 0.86f, 0.92f, 0.18f, 0.18f, 1.00f });
         addReverse("Dark Swell",      "COLOUR", { 2.0f, 0.84f, 0.28f, 0.75f, 0.00f, 0.85f });
+        addReverse("Shimmer Pull",    "COLOUR", { 2.0f, 0.82f, 0.95f, 0.14f, 0.32f, 1.00f });
+        addReverse("Dreamy Mist",     "COLOUR", { 4.0f, 0.90f, 0.60f, 0.38f, 0.15f, 1.00f });
+        addReverse("Haunted Bloom",   "COLOUR", { 3.0f, 0.88f, 0.34f, 0.68f, 0.08f, 0.96f });
 
-        // STUTTER
-        addStutter("1/8",        "RHYTHM", { 0.50f,    0.92f, 0.00f, 0.00f, 0.00f, false, 0.0f });
-        addStutter("1/16",       "RHYTHM", { 0.25f,    0.88f, 0.00f, 0.00f, 0.00f, false, 0.0f });
-        addStutter("Dry Stutter","RHYTHM", { 0.50f,    0.65f, 0.00f, 0.00f, 0.00f, false, 0.0f });
-        addStutter("Triplets",   "RHYTHM", { 1.0f/3.0f,0.85f, 0.15f, 0.00f, 0.00f, false, 0.0f });
-        addStutter("Ping Pong",  "FX",     { 0.25f,    0.85f, 1.00f, 0.00f, 0.08f, false, 0.0f });
-        addStutter("Nintendo",   "FX",     { 0.25f,    0.78f, 0.25f, 0.78f, 0.00f, false, 0.0f });
-        addStutter("Hall",       "FX",     { 0.50f,    0.82f, 0.45f, 0.00f, 0.62f, false, 0.0f });
-        addStutter("Accelerate", "FX",     { 0.50f,    0.88f, 0.35f, 0.00f, 0.12f, true,  0.0f });
+        // STUTTER (14 presets)
+        addStutter("1/8",           "RHYTHM", { 0.50f,     0.92f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("1/16",          "RHYTHM", { 0.25f,     0.88f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("1/32 Roll",     "RHYTHM", { 0.125f,    0.86f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("1/4 Chop",      "RHYTHM", { 1.00f,     0.90f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("Dry Stutter",   "RHYTHM", { 0.50f,     0.62f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("Triplets",      "RHYTHM", { 1.0f/3.0f, 0.85f, 0.15f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("Trap Gate",     "RHYTHM", { 0.25f,     0.48f, 0.00f, 0.00f, 0.00f, false, 0.0f });
+        addStutter("Ping Pong",     "FX",     { 0.25f,     0.85f, 1.00f, 0.00f, 0.08f, false, 0.0f });
+        addStutter("Ping Pong 1/8", "FX",     { 0.50f,     0.88f, 1.00f, 0.00f, 0.14f, false, 0.0f });
+        addStutter("Nintendo",      "FX",     { 0.25f,     0.78f, 0.25f, 0.78f, 0.00f, false, 0.0f });
+        addStutter("8-Bit Glitch",  "FX",     { 0.125f,    0.70f, 0.65f, 0.92f, 0.05f, false, 0.0f });
+        addStutter("Hall",          "FX",     { 0.50f,     0.82f, 0.45f, 0.00f, 0.62f, false, 0.0f });
+        addStutter("Accelerate",    "FX",     { 0.50f,     0.88f, 0.35f, 0.00f, 0.12f, true,  0.0f });
+        addStutter("Riser Roll",    "FX",     { 0.50f,     0.84f, 0.55f, 0.00f, 0.52f, true,  0.0f });
 
-        // TAPE
+        // TAPE (14 presets)
         addTape("Stop 1/4",        "STOP", { 0, 1.0f, 1.55f, 1400.0f, 0.08f, 0.18f });
         addTape("Stop 1/2",        "STOP", { 0, 2.0f, 1.85f, 1100.0f, 0.10f, 0.22f });
         addTape("Stop 1 Bar",      "STOP", { 0, 4.0f, 2.10f,  950.0f, 0.12f, 0.25f });
-        addTape("Spin-up 1/4",     "STOP", { 1, 1.0f, 1.65f, 1600.0f, 0.10f, 0.20f });
+        addTape("Hard Brake",      "STOP", { 0, 0.5f, 2.60f,  680.0f, 0.06f, 0.28f });
         addTape("Slow Brake",      "STOP", { 0, 3.0f, 2.40f,  720.0f, 0.16f, 0.30f });
+        addTape("Vinyl Power Off", "STOP", { 0, 2.0f, 1.25f, 1200.0f, 0.14f, 0.26f });
+        addTape("Spin-up 1/4",     "STOP", { 1, 1.0f, 1.65f, 1600.0f, 0.10f, 0.20f });
+        addTape("Spin-up 1/2",     "STOP", { 1, 2.0f, 1.90f, 1800.0f, 0.12f, 0.22f });
         addTape("Half 1 Bar",      "HALF", { 2, 4.0f, 1.00f, 3400.0f, 0.10f, 0.18f });
         addTape("Half 2 Bars",     "HALF", { 2, 8.0f, 1.00f, 2900.0f, 0.14f, 0.22f });
+        addTape("Dark Half-Time",  "HALF", { 2, 4.0f, 1.00f, 1650.0f, 0.16f, 0.30f });
         addTape("Cassette Wobble", "HALF", { 3, 2.0f, 1.00f, 2600.0f, 0.55f, 0.36f });
+        addTape("VHS Drift",       "HALF", { 3, 4.0f, 1.00f, 1950.0f, 0.78f, 0.44f });
+        addTape("Lo-Fi Flutter",   "HALF", { 3, 2.0f, 1.00f, 3600.0f, 0.42f, 0.25f });
 
-        // DEMON
-        addDemon("Full",          "ALL", { -12.0f, 5.5f, 0.38f, 0.72f, 0.22f, 0.20f, false });
-        addDemon("Light",         "ALL", {  -5.0f, 3.0f, 0.16f, 0.55f, 0.12f, 0.42f, false });
-        addDemon("Abyss",         "ALL", { -17.0f, 7.0f, 0.52f, 0.92f, 0.72f, 0.10f, false });
-        addDemon("Build",         "ALL", { -12.0f, 5.0f, 0.34f, 0.80f, 0.32f, 0.24f, true  });
-        addDemon("Whisper Growl", "ALL", {  -9.0f, 4.5f, 0.65f, 0.65f, 0.28f, 0.15f, false });
-        addDemon("Sub Choir",     "ALL", { -12.0f, 6.0f, 0.24f, 1.00f, 0.64f, 0.35f, false });
+        // DEMON (12 presets)
+        addDemon("Full",           "ALL", { -12.0f, 5.5f, 0.38f, 0.72f, 0.22f, 0.20f, false });
+        addDemon("Light",          "ALL", {  -5.0f, 3.0f, 0.16f, 0.55f, 0.12f, 0.42f, false });
+        addDemon("Abyss",          "ALL", { -17.0f, 7.0f, 0.52f, 0.92f, 0.72f, 0.10f, false });
+        addDemon("Build",          "ALL", { -12.0f, 5.0f, 0.34f, 0.80f, 0.32f, 0.24f, true  });
+        addDemon("Whisper Growl",  "ALL", {  -9.0f, 4.5f, 0.65f, 0.65f, 0.28f, 0.15f, false });
+        addDemon("Sub Choir",      "ALL", { -12.0f, 6.0f, 0.24f, 1.00f, 0.64f, 0.35f, false });
+        addDemon("Monster 2 Oct",  "ALL", { -24.0f, 8.0f, 0.58f, 0.90f, 0.40f, 0.08f, false });
+        addDemon("Dark Adlib",     "ALL", {  -7.0f, 4.0f, 0.30f, 0.75f, 0.36f, 0.30f, false });
+        addDemon("Slow Drop",      "ALL", { -15.0f, 6.0f, 0.40f, 0.85f, 0.48f, 0.18f, true  });
+        addDemon("Grit Bass",      "ALL", { -12.0f, 7.5f, 0.72f, 0.45f, 0.10f, 0.18f, false });
+        addDemon("Ghost Octave",   "ALL", { -12.0f, 3.5f, 0.12f, 0.95f, 0.78f, 0.28f, false });
+        addDemon("Warm Double Low","ALL", {  -4.0f, 3.8f, 0.20f, 0.68f, 0.18f, 0.48f, false });
 
-        // DOUBLER
-        addDoubler("Wide",        "ALL", { 14.0f, 23.0f, 11.0f, 0.38f, 0.80f, 160.0f, 0.00f, 12500.0f });
-        addDoubler("Tight",       "ALL", {  7.0f, 11.5f,  6.5f, 0.20f, 0.65f, 190.0f, 0.00f, 13000.0f });
-        addDoubler("Lush",        "ALL", { 18.0f, 29.0f, 15.0f, 0.62f, 1.10f, 140.0f, 0.00f, 10500.0f });
-        addDoubler("Octave",      "ALL", { 13.0f, 21.0f,  9.5f, 0.32f, 0.75f, 220.0f, 0.42f, 14000.0f });
-        addDoubler("Haas",        "ALL", {  2.5f, 19.0f,  3.5f, 0.12f, 0.40f, 180.0f, 0.00f, 11500.0f });
-        addDoubler("Lo-Fi Double","ALL", { 15.0f, 26.0f, 17.5f, 0.70f, 1.45f, 360.0f, 0.00f,  3400.0f });
+        // DOUBLER (12 presets)
+        addDoubler("Wide",         "ALL", { 14.0f, 23.0f, 11.0f, 0.38f, 0.80f, 160.0f, 0.00f, 12500.0f });
+        addDoubler("Tight",        "ALL", {  7.0f, 11.5f,  6.5f, 0.20f, 0.65f, 190.0f, 0.00f, 13000.0f });
+        addDoubler("Lush",         "ALL", { 18.0f, 29.0f, 15.0f, 0.62f, 1.10f, 140.0f, 0.00f, 10500.0f });
+        addDoubler("Octave",       "ALL", { 13.0f, 21.0f,  9.5f, 0.32f, 0.75f, 220.0f, 0.42f, 14000.0f });
+        addDoubler("Haas",         "ALL", {  2.5f, 19.0f,  3.5f, 0.12f, 0.40f, 180.0f, 0.00f, 11500.0f });
+        addDoubler("Lo-Fi Double", "ALL", { 15.0f, 26.0f, 17.5f, 0.70f, 1.45f, 360.0f, 0.00f,  3400.0f });
+        addDoubler("Pop Stack",    "ALL", { 10.0f, 16.0f,  8.0f, 0.30f, 0.90f, 180.0f, 0.12f, 13500.0f });
+        addDoubler("Hyper Wide",   "ALL", { 22.0f, 35.0f, 13.0f, 0.55f, 0.70f, 150.0f, 0.08f, 12000.0f });
+        addDoubler("Shimmer Air",  "ALL", { 12.0f, 20.0f, 10.0f, 0.42f, 0.85f, 280.0f, 0.65f, 15000.0f });
+        addDoubler("Chorus Thick", "ALL", { 16.0f, 25.0f, 19.0f, 0.80f, 1.25f, 160.0f, 0.00f, 10000.0f });
+        addDoubler("Subtle Glue",  "ALL", {  6.0f,  9.5f,  4.0f, 0.16f, 0.55f, 200.0f, 0.00f, 12000.0f });
+        addDoubler("Vintage Tape", "ALL", { 17.0f, 27.0f, 14.0f, 0.68f, 1.35f, 300.0f, 0.00f,  5200.0f });
 
-        // RISER (Vocal Riser)
-        addRiser("Classic Swell",  "SWELL", { 0.0f,  7.0f, 350.0f,  6800.0f, 1.7f, 0.90f, 0.82f, 0.90f, false, false, 0.38f });
-        addRiser("Pitch Climb",    "BUILD", { 0.0f, 12.0f, 420.0f,  8600.0f, 2.2f, 0.93f, 0.88f, 0.95f, false, false, 0.44f });
-        addRiser("Reverse Lift",   "SWELL", { 0.0f,  5.0f, 300.0f,  6200.0f, 1.4f, 0.92f, 0.76f, 0.98f, false, false, 0.78f });
-        addRiser("Freeze Tension", "SWELL", { 0.0f,  0.0f, 480.0f,  9200.0f, 2.8f, 0.97f, 0.96f, 1.00f, false, false, 0.25f });
-        addRiser("Gate Build",     "BUILD", { 0.0f, 12.0f, 400.0f,  8000.0f, 2.0f, 0.90f, 0.85f, 0.92f, true,  false, 0.30f });
-        addRiser("Drop Impact",    "BUILD", { 0.0f, 12.0f, 320.0f, 10500.0f, 2.6f, 0.94f, 0.90f, 1.00f, false, true,  0.52f });
+        // RISER (12 Vocal Riser presets — SWELL, BUILD, FX)
+        addRiser("Classic Swell",   "SWELL", { 0.0f,  7.0f, 380.0f, 11000.0f, 1.2f, 0.92f, 0.85f, 0.95f, false, false, 0.55f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Reverse Lift",    "SWELL", { 0.0f,  5.0f, 360.0f, 12000.0f, 1.1f, 0.94f, 0.82f, 1.00f, false, false, 0.85f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Freeze Tension",  "SWELL", { 0.0f,  0.0f, 450.0f, 13000.0f, 1.5f, 0.96f, 0.95f, 1.00f, false, false, 0.45f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Velvet Bloom",    "SWELL", { 0.0f,  3.0f, 300.0f,  8500.0f, 1.0f, 0.95f, 0.88f, 1.00f, false, false, 0.65f, 0.00f, 2, 0.00f, 0.55f });
+        addRiser("Pitch Climb",     "BUILD", { 0.0f, 12.0f, 420.0f, 13500.0f, 1.4f, 0.93f, 0.88f, 0.95f, false, false, 0.50f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Octave Soar",     "BUILD", { 0.0f, 12.0f, 500.0f, 15000.0f, 1.6f, 0.95f, 0.90f, 1.00f, false, false, 0.60f, 0.00f, 2, 0.00f, 0.40f });
+        addRiser("Gate Build",      "BUILD", { 0.0f, 12.0f, 420.0f, 12500.0f, 1.4f, 0.91f, 0.85f, 0.92f, true,  false, 0.40f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Drop Impact",     "BUILD", { 0.0f, 12.0f, 360.0f, 14500.0f, 1.5f, 0.94f, 0.90f, 1.00f, false, true,  0.60f, 0.00f, 2, 0.00f, 0.00f });
+        addRiser("Tremolo 1/8",     "FX",    { 0.0f,  0.0f, 400.0f, 12000.0f, 1.2f, 0.93f, 0.85f, 0.95f, false, false, 0.70f, 1.00f, 2, 0.00f, 0.00f });
+        addRiser("Tremolo 1/16",    "FX",    { 0.0f,  7.0f, 420.0f, 13000.0f, 1.3f, 0.92f, 0.85f, 0.95f, false, false, 0.65f, 0.95f, 4, 0.00f, 0.00f });
+        addRiser("Telephone Swell", "FX",    { 0.0f,  5.0f, 500.0f,  6000.0f, 1.6f, 0.92f, 0.80f, 0.85f, false, false, 0.60f, 0.00f, 2, 0.90f, 0.00f });
+        addRiser("Atmos Full FX",   "FX",    { 0.0f,  7.0f, 420.0f, 12000.0f, 1.4f, 0.94f, 0.88f, 1.00f, false, false, 0.75f, 0.90f, 2, 0.65f, 0.70f });
     }
 
     std::array<std::vector<PresetEntry>, kNumFxTypes> presets_{};

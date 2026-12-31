@@ -14,6 +14,11 @@ public:
     explicit PresetsPanel(EffectizAudioProcessor& proc)
         : processor_(proc)
     {
+        viewport_.setViewedComponent(&listContent_, false);
+        viewport_.setScrollBarsShown(true, false);
+        viewport_.getVerticalScrollBar().setColour(juce::ScrollBar::thumbColourId, Palette::borderBright);
+        addAndMakeVisible(viewport_);
+
         saveButton_.setButtonText("+ SAVE CURRENT");
         saveButton_.setColour(juce::TextButton::buttonColourId, Palette::bgCard);
         saveButton_.setTooltip("Save current settings as a custom favorite preset");
@@ -67,6 +72,12 @@ public:
         g.setFont(makeFont(9.5f, true));
         g.drawText(badgeText, badgeRect.toNearestInt(), juce::Justification::centred);
 
+        // Count tag on top right
+        const int count = static_cast<int>(processor_.getPresetLibrary().getPresets(fx).size());
+        g.setColour(Palette::textDim);
+        g.setFont(makeFont(9.5f, true));
+        g.drawText(juce::String(count), getWidth() - 38, 12, 26, 22, juce::Justification::centredRight);
+
         // If Throw CLASSIC matrix is active, draw row/column labels
         if (showingThrowMatrix())
         {
@@ -85,7 +96,6 @@ public:
                            juce::Justification::centredRight);
             }
 
-            // Matrix footer hint
             g.setColour(Palette::textDim);
             g.setFont(makeFont(10.0f, false));
             const auto selectedText = juce::String("Active: ")
@@ -104,16 +114,14 @@ private:
 
     void rebuildForSelectedFx()
     {
-        // Clear old dynamic buttons
         for (auto* b : categoryButtons_) removeChildComponent(b);
         categoryButtons_.clear();
-        for (auto* b : presetButtons_) removeChildComponent(b);
+        for (auto* b : presetButtons_) listContent_.removeChildComponent(b);
         presetButtons_.clear();
-        for (auto* b : favButtons_) removeChildComponent(b);
+        for (auto* b : favButtons_) listContent_.removeChildComponent(b);
         favButtons_.clear();
         for (auto* b : matrixButtons_) removeChildComponent(b);
         matrixButtons_.clear();
-        presetIndices_.clear();
 
         const auto fx = processor_.getSelectedFx();
         const auto accent = getFxColour(fx);
@@ -121,7 +129,6 @@ private:
         if (activeCategoryIdx_ >= static_cast<int>(categories.size()))
             activeCategoryIdx_ = 0;
 
-        // Build category tab buttons
         for (int i = 0; i < static_cast<int>(categories.size()); ++i)
         {
             auto* tab = categoryButtons_.add(new juce::TextButton(categories[static_cast<size_t>(i)]));
@@ -142,7 +149,7 @@ private:
 
         if (showingThrowMatrix())
         {
-            // Interactive 4x6 Throw Matrix (Time x Style)
+            viewport_.setVisible(false);
             const int selT = processor_.getThrowTimeIdx();
             const int selS = processor_.getThrowStyleIdx();
             for (int r = 0; r < 4; ++r)
@@ -168,6 +175,7 @@ private:
         }
         else
         {
+            viewport_.setVisible(true);
             const auto& all = processor_.getPresetLibrary().getPresets(fx);
             const juce::String curCat = categories[static_cast<size_t>(activeCategoryIdx_)];
             const int activeIdx = processor_.getActivePresetIndex(fx);
@@ -197,7 +205,7 @@ private:
                     rebuildForSelectedFx();
                     if (onPresetChanged) onPresetChanged();
                 };
-                addAndMakeVisible(btn);
+                listContent_.addAndMakeVisible(btn);
 
                 auto* star = favButtons_.add(new juce::TextButton(entry.isFavorite ? "*" : "+"));
                 star->setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
@@ -209,9 +217,7 @@ private:
                     processor_.getPresetLibrary().toggleFavorite(fx, i);
                     rebuildForSelectedFx();
                 };
-                addAndMakeVisible(star);
-
-                presetIndices_.push_back(i);
+                listContent_.addAndMakeVisible(star);
             }
         }
 
@@ -224,7 +230,6 @@ private:
         const int w = getWidth();
         const int h = getHeight();
 
-        // Category tabs row
         const int tabY = 44;
         const int tabH = 22;
         const int numTabs = categoryButtons_.size();
@@ -237,7 +242,6 @@ private:
                 categoryButtons_[i]->setBounds(12 + i * (tabW + gap), tabY, tabW, tabH);
         }
 
-        // Save button pinned at bottom
         saveButton_.setBounds(12, h - 40, w - 24, 28);
 
         if (showingThrowMatrix())
@@ -264,24 +268,26 @@ private:
         }
         else
         {
-            const int startY = 78;
+            const int vpX = 10;
+            const int vpY = 74;
+            const int vpW = w - 20;
+            const int vpH = juce::jmax(40, h - vpY - 48);
+            viewport_.setBounds(vpX, vpY, vpW, vpH);
+
+            const int contentW = juce::jmax(120, vpW - 10);
             const int gap = 6;
-            const int colW = (w - 24 - gap) / 2;
+            const int colW = (contentW - gap) / 2;
             const int btnH = 30;
+            const int rows = (presetButtons_.size() + 1) / 2;
+            const int totalH = juce::jmax(vpH, rows * (btnH + gap) + 4);
+
+            listContent_.setSize(contentW, totalH);
             for (int i = 0; i < presetButtons_.size(); ++i)
             {
                 const int row = i / 2;
                 const int col = i % 2;
-                const int bx = 12 + col * (colW + gap);
-                const int by = startY + row * (btnH + gap);
-                if (by + btnH > h - 48)
-                {
-                    presetButtons_[i]->setVisible(false);
-                    favButtons_[i]->setVisible(false);
-                    continue;
-                }
-                presetButtons_[i]->setVisible(true);
-                favButtons_[i]->setVisible(true);
+                const int bx = col * (colW + gap);
+                const int by = row * (btnH + gap);
                 presetButtons_[i]->setBounds(bx, by, colW, btnH);
                 favButtons_[i]->setBounds(bx + colW - 22, by + 4, 20, btnH - 8);
             }
@@ -316,11 +322,12 @@ private:
     FxType lastFx_ = FxType::Throw;
     int activeCategoryIdx_ = 0;
 
+    juce::Viewport viewport_;
+    juce::Component listContent_;
     juce::OwnedArray<juce::TextButton> categoryButtons_;
     juce::OwnedArray<juce::TextButton> presetButtons_;
     juce::OwnedArray<juce::TextButton> favButtons_;
     juce::OwnedArray<juce::TextButton> matrixButtons_;
-    std::vector<int> presetIndices_;
     juce::TextButton saveButton_;
 
     int matrixLeft_ = 48;

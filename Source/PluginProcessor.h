@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "dsp/AtmosRiserEngine.h"
 #include "dsp/EffectizEngine.h"
 #include "model/FxTypes.h"
 #include "model/PresetLibrary.h"
@@ -49,6 +50,8 @@ public:
     const effectiz::TimelineAudioStore& getAudioStore() const noexcept { return audioStore_; }
     effectiz::PresetLibrary& getPresetLibrary() noexcept { return presetLibrary_; }
     const effectiz::PresetLibrary& getPresetLibrary() const noexcept { return presetLibrary_; }
+    effectiz::dsp::AtmosRiserEngine& getAtmosRiser() noexcept { return atmosRiser_; }
+    const effectiz::dsp::AtmosRiserEngine& getAtmosRiser() const noexcept { return atmosRiser_; }
 
     // Region editing API (UI / Message thread)
     const std::vector<effectiz::FxRegion>& getRegions() const noexcept { return uiRegions_; }
@@ -145,6 +148,7 @@ private:
     effectiz::PresetLibrary presetLibrary_;
     effectiz::RegionSnapshotBuffer snapshotBuffer_;
     effectiz::dsp::EffectizEngine engine_;
+    effectiz::dsp::AtmosRiserEngine atmosRiser_;
 
     // UI-thread region model & undo/redo history
     std::vector<effectiz::FxRegion> uiRegions_;

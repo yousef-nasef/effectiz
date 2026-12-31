@@ -6,7 +6,8 @@ EffectizAudioProcessorEditor::EffectizAudioProcessorEditor(EffectizAudioProcesso
       headerBar_(p),
       waveformCanvas_(p),
       presetsPanel_(p),
-      fxDock_(p)
+      fxDock_(p),
+      atmosRiserView_(p)
 {
     setLookAndFeel(&lookAndFeel_);
 
@@ -15,6 +16,23 @@ EffectizAudioProcessorEditor::EffectizAudioProcessorEditor(EffectizAudioProcesso
     {
         audioProcessor_.clearAudio();
         showToast("Audio cleared — ready for live DAW capture.");
+    };
+    headerBar_.onTabChanged = [this](int tabIdx)
+    {
+        activeTab_ = tabIdx;
+        const bool showDraw = (activeTab_ == 0);
+        waveformCanvas_.setVisible(showDraw);
+        presetsPanel_.setVisible(showDraw);
+        fxDock_.setVisible(showDraw);
+        atmosRiserView_.setVisible(!showDraw);
+        if (!showDraw)
+            atmosRiserView_.onActivated();
+        resized();
+    };
+
+    atmosRiserView_.onToast = [this](const juce::String& msg, bool err)
+    {
+        showToast(msg, err);
     };
 
     waveformCanvas_.onRegionsChanged = [this]
@@ -49,6 +67,7 @@ EffectizAudioProcessorEditor::EffectizAudioProcessorEditor(EffectizAudioProcesso
     addAndMakeVisible(waveformCanvas_);
     addAndMakeVisible(presetsPanel_);
     addAndMakeVisible(fxDock_);
+    addChildComponent(atmosRiserView_);
 
     setWantsKeyboardFocus(true);
     setResizable(true, true);
@@ -90,6 +109,8 @@ void EffectizAudioProcessorEditor::resized()
     headerBar_.setBounds(area.removeFromTop(48));
 
     area.reduce(10, 10);
+    atmosRiserView_.setBounds(area);
+
     fxDock_.setBounds(area.removeFromBottom(116));
     area.removeFromBottom(10);
 
@@ -104,7 +125,18 @@ bool EffectizAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)
     {
-        waveformCanvas_.togglePreviewFromView();
+        if (activeTab_ == 1)
+        {
+            auto& r = audioProcessor_.getAtmosRiser();
+            if (!r.hasRenderedRiser())
+                r.setSourceFromStore(audioProcessor_.getAudioStore(), audioProcessor_.getCurrentBpm(), true);
+            r.setListening(!r.isListening());
+            atmosRiserView_.tickUpdate();
+        }
+        else
+        {
+            waveformCanvas_.togglePreviewFromView();
+        }
         return true;
     }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
@@ -171,6 +203,9 @@ void EffectizAudioProcessorEditor::timerCallback()
 
     if (nowPlaying || toastFramesLeft_ > 0)
         waveformCanvas_.repaint();
+
+    if (activeTab_ == 1 || audioProcessor_.getAtmosRiser().isListening())
+        atmosRiserView_.tickUpdate();
 
     if (toastFramesLeft_ > 0)
     {

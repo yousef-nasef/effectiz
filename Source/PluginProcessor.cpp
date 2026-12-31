@@ -52,6 +52,7 @@ void EffectizAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     sampleRate_ = juce::jmax(8000.0, sampleRate);
     audioStore_.prepare(sampleRate_);
     engine_.prepare(sampleRate_);
+    atmosRiser_.prepare(sampleRate_);
 
     const int scratchSize = juce::jmax(8192, samplesPerBlock * 4);
     scratchL_.assign(static_cast<size_t>(scratchSize), 0.0f);
@@ -144,6 +145,9 @@ void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     {
         startBeat = dawBeat;
         startTimelineSample = audioStore_.beatToSample(startBeat, bpm);
+
+        // Auto-feed incoming dry vocal into dedicated AtmosRiser capture when armed
+        atmosRiser_.feedLiveAudio(buffer, numSamples);
 
         if (audioStore_.getMode() == effectiz::AudioSourceMode::LiveCapture)
         {
@@ -238,6 +242,14 @@ void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         }
 
         currentBeat_.store(nextBeat, std::memory_order_release);
+    }
+
+    // Dedicated AtmosRiser LISTEN/LOOP audition output (works even while DAW is stopped)
+    if (atmosRiser_.isListening())
+    {
+        if (!anyTransport)
+            buffer.clear();
+        atmosRiser_.renderAuditionBlock(buffer, numSamples, outGain);
     }
 
     wasPlaying_ = anyTransport;
@@ -524,7 +536,9 @@ bool EffectizAudioProcessor::exportProcessedWav(const juce::File& targetFile, ju
 
 void EffectizAudioProcessor::serviceBackgroundTasks()
 {
-    // Rebuild true lookahead reverse-reverb cache when audio is not actively capturing
+    const double bpm = currentBpm_.load(std::memory_order_acquire);
+
+    // Rebuild true lookahead reverse-reverb & riser caches when audio is not actively capturing
     if (reverseCacheDirty_.exchange(false, std::memory_order_acq_rel))
     {
         if (audioStore_.hasAudio() && !isCapturing_.load(std::memory_order_acquire))
@@ -533,10 +547,13 @@ void EffectizAudioProcessor::serviceBackgroundTasks()
             for (const auto& r : uiRegions_)
                 if (!snap.add(r))
                     break;
-            engine_.rebuildReverseCache(audioStore_, snap, presetLibrary_,
-                                        currentBpm_.load(std::memory_order_acquire));
+            engine_.rebuildReverseCache(audioStore_, snap, presetLibrary_, bpm);
         }
     }
+
+    // Rebuild dedicated AtmosRiser buffer whenever live capture completes or FX change
+    if (atmosRiser_.needsRebuild())
+        atmosRiser_.rebuildRiser(bpm);
 }
 
 void EffectizAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
@@ -569,6 +586,23 @@ void EffectizAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
     // Preset library favorites + custom presets
     if (auto libXml = presetLibrary_.toXml())
         root->addChildElement(libXml.release());
+
+    // Dedicated AtmosRiser settings
+    {
+        const auto ar = atmosRiser_.getSettings();
+        auto* arEl = root->createNewChildElement("AtmosRiserState");
+        arEl->setAttribute("lengthIdx", ar.lengthIdx);
+        arEl->setAttribute("fxEnabled", ar.fxEnabled);
+        arEl->setAttribute("phoneEnabled", ar.phoneEnabled);
+        arEl->setAttribute("phoneMix", static_cast<double>(ar.phoneMix));
+        arEl->setAttribute("phoneDrive", static_cast<double>(ar.phoneDrive));
+        arEl->setAttribute("chorusEnabled", ar.chorusEnabled);
+        arEl->setAttribute("chorusMix", static_cast<double>(ar.chorusMix));
+        arEl->setAttribute("chorusDepth", static_cast<double>(ar.chorusDepth));
+        arEl->setAttribute("tremoloEnabled", ar.tremoloEnabled);
+        arEl->setAttribute("tremoloMix", static_cast<double>(ar.tremoloMix));
+        arEl->setAttribute("tremoloTimingIdx", ar.tremoloTimingIdx);
+    }
 
     copyXmlToBinary(*root, destData);
 }
@@ -617,6 +651,23 @@ void EffectizAudioProcessor::setStateInformation(const void* data, int sizeInByt
 
     if (auto* libXml = root->getChildByName("PresetLibrary"))
         presetLibrary_.fromXml(*libXml);
+
+    if (auto* arEl = root->getChildByName("AtmosRiserState"))
+    {
+        effectiz::dsp::AtmosRiserSettings ar;
+        ar.lengthIdx = juce::jlimit(0, 4, arEl->getIntAttribute("lengthIdx", 2));
+        ar.fxEnabled = arEl->getBoolAttribute("fxEnabled", true);
+        ar.phoneEnabled = arEl->getBoolAttribute("phoneEnabled", false);
+        ar.phoneMix = static_cast<float>(arEl->getDoubleAttribute("phoneMix", 0.85));
+        ar.phoneDrive = static_cast<float>(arEl->getDoubleAttribute("phoneDrive", 0.45));
+        ar.chorusEnabled = arEl->getBoolAttribute("chorusEnabled", false);
+        ar.chorusMix = static_cast<float>(arEl->getDoubleAttribute("chorusMix", 0.70));
+        ar.chorusDepth = static_cast<float>(arEl->getDoubleAttribute("chorusDepth", 0.60));
+        ar.tremoloEnabled = arEl->getBoolAttribute("tremoloEnabled", false);
+        ar.tremoloMix = static_cast<float>(arEl->getDoubleAttribute("tremoloMix", 1.00));
+        ar.tremoloTimingIdx = juce::jlimit(0, 5, arEl->getIntAttribute("tremoloTimingIdx", 2));
+        atmosRiser_.setSettings(ar, true);
+    }
 
     pushUndoSnapshot();
     publishRegions();

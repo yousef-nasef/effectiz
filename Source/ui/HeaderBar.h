@@ -35,10 +35,31 @@ public:
         menuButton_.setTooltip("Audio & Settings Menu");
         menuButton_.onClick = [this] { showSettingsMenu(); };
         addAndMakeVisible(menuButton_);
+
+        drawTabBtn_.setButtonText("DRAW FX");
+        drawTabBtn_.onClick = [this] { setActiveTab(0); };
+        addAndMakeVisible(drawTabBtn_);
+
+        riserTabBtn_.setButtonText("ATMOS RISER");
+        riserTabBtn_.onClick = [this] { setActiveTab(1); };
+        addAndMakeVisible(riserTabBtn_);
+
+        refreshTabStyles();
     }
 
     std::function<void()> onImportClicked;
     std::function<void()> onClearAudioClicked;
+    std::function<void(int)> onTabChanged;
+
+    void setActiveTab(int tabIdx)
+    {
+        activeTab_ = juce::jlimit(0, 1, tabIdx);
+        refreshTabStyles();
+        if (onTabChanged)
+            onTabChanged(activeTab_);
+    }
+
+    int getActiveTab() const noexcept { return activeTab_; }
 
     void setMeterLevels(float l, float r) noexcept
     {
@@ -55,6 +76,11 @@ public:
         outGainSlider_.setBounds(area.removeFromRight(105).withSizeKeepingCentre(105, 22));
         area.removeFromRight(110); // space for meter + dB readout
         importButton_.setBounds(area.removeFromRight(72).withSizeKeepingCentre(72, 26));
+
+        // Segmented tab switcher centered-left in header
+        const int tabY = (getHeight() - 26) / 2;
+        drawTabBtn_.setBounds(160, tabY, 82, 26);
+        riserTabBtn_.setBounds(246, tabY, 108, 26);
     }
 
     void paint(juce::Graphics& g) override
@@ -126,8 +152,8 @@ public:
             dotCol = Palette::textMuted;
         }
 
-        const int pillX = 165;
-        const int pillW = juce::jlimit(160, 320, static_cast<int>(statusText.length() * 6.8f) + 30);
+        const int pillX = 368;
+        const int pillW = juce::jlimit(160, 290, static_cast<int>(statusText.length() * 6.4f) + 28);
         const auto pillRect = juce::Rectangle<float>(static_cast<float>(pillX),
                                                      static_cast<float>(ly - 12),
                                                      static_cast<float>(pillW), 24.0f);
@@ -213,11 +239,30 @@ private:
                            });
     }
 
+    void refreshTabStyles()
+    {
+        const bool drawOn = (activeTab_ == 0);
+        drawTabBtn_.setToggleState(drawOn, juce::dontSendNotification);
+        drawTabBtn_.setColour(juce::TextButton::buttonColourId,
+                              drawOn ? getFxColour(FxType::Reverse).withAlpha(0.28f) : Palette::bgCard);
+        drawTabBtn_.setColour(juce::TextButton::buttonOnColourId, getFxColour(FxType::Reverse));
+        drawTabBtn_.setColour(juce::TextButton::textColourOffId, drawOn ? juce::Colours::white : Palette::textMuted);
+
+        riserTabBtn_.setToggleState(!drawOn, juce::dontSendNotification);
+        riserTabBtn_.setColour(juce::TextButton::buttonColourId,
+                               !drawOn ? juce::Colour(0xFF6366FF).withAlpha(0.32f) : Palette::bgCard);
+        riserTabBtn_.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xFF7B7EFF));
+        riserTabBtn_.setColour(juce::TextButton::textColourOffId, !drawOn ? juce::Colours::white : Palette::textMuted);
+    }
+
     EffectizAudioProcessor& processor_;
     juce::Slider outGainSlider_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outAttachment_;
     juce::TextButton importButton_;
     juce::TextButton menuButton_;
+    juce::TextButton drawTabBtn_;
+    juce::TextButton riserTabBtn_;
+    int activeTab_ = 0;
     float meterL_ = 0.0f;
     float meterR_ = 0.0f;
 };
