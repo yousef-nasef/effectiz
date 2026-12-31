@@ -245,6 +245,44 @@ int main()
         check(match, "FxRegion XML serialization round-trip");
     }
 
+    // 6. Regression test: live DAW capture starting late in timeline (Bars 17-20, beats 64..80 at 121 BPM)
+    {
+        constexpr double testBpm = 121.0;
+        TimelineAudioStore store;
+        store.prepare(kSampleRate);
+
+        const int64_t startSamp = store.beatToSample(64.0, testBpm);
+        const int64_t endSamp   = store.beatToSample(80.0, testBpm);
+        const int capLen = static_cast<int>(endSamp - startSamp);
+
+        // First write silence at beat 0..4 to mimic DAW pre-roll
+        juce::AudioBuffer<float> silence(2, 1024);
+        silence.clear();
+        store.writeLiveBlock(0, silence, 1024);
+
+        // Now write real vocal audio at bars 17-20
+        juce::AudioBuffer<float> vocal(2, capLen);
+        for (int i = 0; i < capLen; ++i)
+        {
+            const float s = std::sin(static_cast<float>(i) * 0.04f) * 0.55f;
+            vocal.setSample(0, i, s);
+            vocal.setSample(1, i, s);
+        }
+        store.writeLiveBlock(startSamp, vocal, capLen);
+
+        const double sigStartB = store.getSignalStartBeat(testBpm);
+        const double sigEndB   = store.getSignalEndBeat(testBpm);
+        check(std::abs(sigStartB - 64.0) < 0.05 && std::abs(sigEndB - 80.0) < 0.05,
+              "Late DAW capture tracks signalStart/End accurately (bars 17-20)");
+
+        std::vector<float> readL(2048), readR(2048);
+        store.readRange(startSamp, readL.data(), readR.data(), 2048);
+        float maxRead = 0.0f;
+        for (int i = 0; i < 2048; ++i)
+            maxRead = juce::jmax(maxRead, std::abs(readL[static_cast<size_t>(i)]));
+        check(maxRead > 0.4f, "Late DAW capture playback at beat 64 produces non-zero audio");
+    }
+
     std::cout << "\n=== Effectiz Self-Test Finished | Failures: " << failures << " ===\n";
     return failures == 0 ? 0 : 1;
 }

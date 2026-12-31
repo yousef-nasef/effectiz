@@ -44,6 +44,8 @@ public:
             peaks_.assign(static_cast<size_t>(numPeaks), PeakPair{});
             capturedStartSample_.store(0, std::memory_order_release);
             capturedEndSample_.store(0, std::memory_order_release);
+            signalStartSample_.store(-1, std::memory_order_release);
+            signalEndSample_.store(0, std::memory_order_release);
             waveformVersion_.fetch_add(1, std::memory_order_release);
         }
     }
@@ -53,8 +55,26 @@ public:
 
     int64_t getCapturedStartSample() const noexcept { return capturedStartSample_.load(std::memory_order_acquire); }
     int64_t getCapturedEndSample() const noexcept { return capturedEndSample_.load(std::memory_order_acquire); }
+    int64_t getSignalStartSample() const noexcept { return signalStartSample_.load(std::memory_order_acquire); }
+    int64_t getSignalEndSample() const noexcept { return signalEndSample_.load(std::memory_order_acquire); }
 
     bool hasAudio() const noexcept { return capturedEndSample_.load(std::memory_order_acquire) > 0; }
+
+    double getSignalStartBeat(double bpm) const noexcept
+    {
+        const int64_t s = signalStartSample_.load(std::memory_order_acquire);
+        if (s < 0 || sampleRate_ <= 0.0)
+            return 0.0;
+        return sampleToBeat(s, bpm);
+    }
+
+    double getSignalEndBeat(double bpm) const noexcept
+    {
+        const int64_t e = signalEndSample_.load(std::memory_order_acquire);
+        if (e <= 0 || sampleRate_ <= 0.0)
+            return getTotalDurationBeats(bpm);
+        return sampleToBeat(e, bpm);
+    }
 
     AudioSourceMode getMode() const noexcept
     {
@@ -158,6 +178,26 @@ public:
             peaks_[static_cast<size_t>(p)] = { mn, mx };
         }
 
+        if (anySignal)
+        {
+            int64_t prevSigStart = signalStartSample_.load(std::memory_order_relaxed);
+            while (prevSigStart < 0 || startSample < prevSigStart)
+            {
+                if (signalStartSample_.compare_exchange_weak(prevSigStart, startSample,
+                                                             std::memory_order_release,
+                                                             std::memory_order_relaxed))
+                    break;
+            }
+            int64_t prevSigEnd = signalEndSample_.load(std::memory_order_relaxed);
+            while (endSample > prevSigEnd)
+            {
+                if (signalEndSample_.compare_exchange_weak(prevSigEnd, endSample,
+                                                           std::memory_order_release,
+                                                           std::memory_order_relaxed))
+                    break;
+            }
+        }
+
         if (anySignal || endSample > capturedEndSample_.load(std::memory_order_relaxed))
         {
             const int64_t prevEnd = capturedEndSample_.load(std::memory_order_relaxed);
@@ -239,6 +279,8 @@ public:
         rebuildPeaks(targetSamples);
         capturedStartSample_.store(0, std::memory_order_release);
         capturedEndSample_.store(targetSamples, std::memory_order_release);
+        signalStartSample_.store(0, std::memory_order_release);
+        signalEndSample_.store(targetSamples, std::memory_order_release);
         setMode(AudioSourceMode::ImportedFile);
         {
             const juce::SpinLock::ScopedLockType lock(metaLock_);
@@ -295,6 +337,8 @@ public:
         std::fill(peaks_.begin(), peaks_.end(), PeakPair{});
         capturedStartSample_.store(0, std::memory_order_release);
         capturedEndSample_.store(0, std::memory_order_release);
+        signalStartSample_.store(-1, std::memory_order_release);
+        signalEndSample_.store(0, std::memory_order_release);
         setMode(AudioSourceMode::LiveCapture);
         {
             const juce::SpinLock::ScopedLockType lock(metaLock_);
@@ -365,6 +409,8 @@ private:
 
     std::atomic<int64_t> capturedStartSample_{ 0 };
     std::atomic<int64_t> capturedEndSample_{ 0 };
+    std::atomic<int64_t> signalStartSample_{ -1 };
+    std::atomic<int64_t> signalEndSample_{ 0 };
     std::atomic<int> sourceMode_{ static_cast<int>(AudioSourceMode::LiveCapture) };
     std::atomic<bool> autoCapture_{ true };
     std::atomic<uint32_t> waveformVersion_{ 0 };

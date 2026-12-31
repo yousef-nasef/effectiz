@@ -65,11 +65,7 @@ public:
 
         playBtn_.setButtonText("PLAY");
         playBtn_.setTooltip("Preview Playback (Space)");
-        playBtn_.onClick = [this]
-        {
-            processor_.togglePreviewPlaying();
-            refreshToolbar();
-        };
+        playBtn_.onClick = [this] { togglePreviewFromView(); };
         addAndMakeVisible(playBtn_);
 
         loopBtn_.setButtonText("LOOP");
@@ -145,6 +141,16 @@ public:
 
     uint32_t getSelectedRegionId() const noexcept { return selectedRegionId_; }
     void clearSelection() noexcept { selectedRegionId_ = 0; repaint(); }
+
+    void togglePreviewFromView()
+    {
+        if (processor_.isPreviewPlaying())
+            processor_.setPreviewPlaying(false);
+        else
+            processor_.startPreviewSmart(viewStartBeat_, viewStartBeat_ + viewLengthBeats_);
+        refreshToolbar();
+        repaint();
+    }
 
     void refreshToolbar()
     {
@@ -643,6 +649,19 @@ private:
                 g.setColour(Palette::textMuted);
                 g.drawText(juce::String(bar + 1), static_cast<int>(x + 4), rulerRect_.getY(),
                            36, rulerRect_.getHeight(), juce::Justification::centredLeft);
+            }
+        }
+        // Active loop range highlight along bottom edge of ruler
+        if (processor_.isPreviewLooping() && processor_.getAudioStore().hasAudio())
+        {
+            const float lx1 = juce::jmax(static_cast<float>(rulerRect_.getX()),
+                                         beatToX(processor_.getLoopStartBeat()));
+            const float lx2 = juce::jmin(static_cast<float>(rulerRect_.getRight()),
+                                         beatToX(processor_.getLoopEndBeat()));
+            if (lx2 > lx1 + 1.0f)
+            {
+                g.setColour(getFxColour(FxType::Reverse).withAlpha(0.55f));
+                g.fillRect(lx1, static_cast<float>(rulerRect_.getBottom() - 4), lx2 - lx1, 4.0f);
             }
         }
     }

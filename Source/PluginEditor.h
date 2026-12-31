@@ -39,6 +39,7 @@ private:
 
     uint32_t lastWaveVersion_ = 0;
     uint32_t lastUiStateVersion_ = 0;
+    bool lastPlayingState_ = false;
     juce::String toastMessage_;
     bool toastError_ = false;
     int toastFramesLeft_ = 0;

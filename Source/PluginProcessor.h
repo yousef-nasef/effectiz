@@ -7,6 +7,7 @@
 #include "model/TimelineAudioStore.h"
 #include <array>
 #include <atomic>
+#include <limits>
 #include <vector>
 
 class EffectizAudioProcessor : public juce::AudioProcessor
@@ -28,7 +29,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override { return std::numeric_limits<double>::infinity(); }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -90,6 +91,7 @@ public:
     // Internal preview transport (used when DAW stopped or in Standalone)
     bool isPreviewPlaying() const noexcept { return previewPlaying_.load(std::memory_order_acquire); }
     void setPreviewPlaying(bool playing) noexcept;
+    void startPreviewSmart(double viewStartBeat, double viewEndBeat) noexcept;
     void togglePreviewPlaying() noexcept { setPreviewPlaying(!isPreviewPlaying()); }
 
     bool isPreviewLooping() const noexcept { return previewLooping_.load(std::memory_order_acquire); }
@@ -97,12 +99,14 @@ public:
 
     double getLoopStartBeat() const noexcept { return loopStartBeat_.load(std::memory_order_acquire); }
     double getLoopEndBeat() const noexcept { return loopEndBeat_.load(std::memory_order_acquire); }
-    void setLoopRange(double startBeat, double endBeat) noexcept
+    void setLoopRange(double startBeat, double endBeat, bool markCustom = false) noexcept
     {
         const double s = juce::jmax(0.0, startBeat);
         const double e = juce::jmax(s + 1.0, endBeat);
         loopStartBeat_.store(s, std::memory_order_release);
         loopEndBeat_.store(e, std::memory_order_release);
+        if (markCustom)
+            hasCustomLoopRange_ = true;
     }
 
     void seekToBeat(double beat) noexcept
@@ -164,6 +168,7 @@ private:
     std::atomic<double> previewBeat_{ 0.0 };
     std::atomic<double> loopStartBeat_{ 0.0 };
     std::atomic<double> loopEndBeat_{ 16.0 };
+    bool hasCustomLoopRange_ = false;
 
     std::atomic<double> currentBeat_{ 0.0 };
     std::atomic<double> currentBpm_{ 120.0 };

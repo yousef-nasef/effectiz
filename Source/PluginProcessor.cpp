@@ -53,7 +53,7 @@ void EffectizAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     audioStore_.prepare(sampleRate_);
     engine_.prepare(sampleRate_);
 
-    const int scratchSize = juce::jmax(256, samplesPerBlock * 2);
+    const int scratchSize = juce::jmax(8192, samplesPerBlock * 4);
     scratchL_.assign(static_cast<size_t>(scratchSize), 0.0f);
     scratchR_.assign(static_cast<size_t>(scratchSize), 0.0f);
 
@@ -179,6 +179,12 @@ void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             buffer.copyFrom(0, 0, scratchL_.data(), n);
             if (numCh > 1)
                 buffer.copyFrom(1, 0, scratchR_.data(), n);
+            if (n < numSamples)
+            {
+                buffer.clear(0, n, numSamples - n);
+                if (numCh > 1)
+                    buffer.clear(1, n, numSamples - n);
+            }
         }
         else
         {
@@ -200,20 +206,32 @@ void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         const double blockBeats = (static_cast<double>(numSamples) / sampleRate_) * (bpm / 60.0);
         double nextBeat = startBeat + blockBeats;
 
-        if (previewActive)
+        if (dawIsPlaying)
+        {
+            previewBeat_.store(nextBeat, std::memory_order_release);
+            if (capturingNow && !hasCustomLoopRange_ && audioStore_.getSignalEndSample() > 0)
+            {
+                const double sigS = std::floor(audioStore_.getSignalStartBeat(bpm));
+                const double sigE = juce::jmax(sigS + 4.0, std::ceil(audioStore_.getSignalEndBeat(bpm)));
+                loopStartBeat_.store(sigS, std::memory_order_release);
+                loopEndBeat_.store(sigE, std::memory_order_release);
+            }
+        }
+        else if (previewActive)
         {
             const double loopS = loopStartBeat_.load(std::memory_order_relaxed);
             const double loopE = juce::jmax(loopS + 1.0, loopEndBeat_.load(std::memory_order_relaxed));
-            const double fileEnd = juce::jmax(4.0, audioStore_.getTotalDurationBeats(bpm));
+            const double sigStart = audioStore_.getSignalStartBeat(bpm);
+            const double sigEnd = juce::jmax(sigStart + 4.0, audioStore_.getSignalEndBeat(bpm) + 1.0);
 
             if (previewLooping_.load(std::memory_order_relaxed))
             {
-                if (nextBeat >= loopE)
-                    nextBeat = loopS + std::fmod(nextBeat - loopS, juce::jmax(0.25, loopE - loopS));
+                if (nextBeat < loopS || nextBeat >= loopE)
+                    nextBeat = loopS;
             }
-            else if (nextBeat >= fileEnd)
+            else if (nextBeat >= sigEnd)
             {
-                nextBeat = 0.0;
+                nextBeat = sigStart;
                 previewPlaying_.store(false, std::memory_order_release);
             }
             previewBeat_.store(nextBeat, std::memory_order_release);
@@ -247,12 +265,67 @@ void EffectizAudioProcessor::setPreviewPlaying(bool playing) noexcept
 {
     if (playing && !previewPlaying_.load(std::memory_order_acquire))
     {
-        const double b = previewBeat_.load(std::memory_order_acquire);
-        const double endB = audioStore_.getTotalDurationBeats(currentBpm_.load(std::memory_order_acquire));
-        if (b >= endB)
-            previewBeat_.store(loopStartBeat_.load(std::memory_order_acquire), std::memory_order_release);
+        const double bpm = currentBpm_.load(std::memory_order_acquire);
+        const double sigStart = audioStore_.getSignalStartBeat(bpm);
+        const double sigEnd = juce::jmax(sigStart + 4.0, audioStore_.getSignalEndBeat(bpm));
+        double loopS = loopStartBeat_.load(std::memory_order_acquire);
+        double loopE = juce::jmax(loopS + 1.0, loopEndBeat_.load(std::memory_order_acquire));
+
+        const bool noOverlap = (loopE <= sigStart || loopS >= sigEnd);
+        if (audioStore_.hasAudio() && (!hasCustomLoopRange_ || noOverlap))
+        {
+            loopS = std::floor(sigStart);
+            loopE = juce::jmax(loopS + 4.0, std::ceil(sigEnd));
+            loopStartBeat_.store(loopS, std::memory_order_release);
+            loopEndBeat_.store(loopE, std::memory_order_release);
+        }
+
+        const double curB = previewBeat_.load(std::memory_order_acquire);
+        if (curB < loopS || curB >= loopE)
+        {
+            previewBeat_.store(loopS, std::memory_order_release);
+            currentBeat_.store(loopS, std::memory_order_release);
+        }
     }
     previewPlaying_.store(playing, std::memory_order_release);
+}
+
+void EffectizAudioProcessor::startPreviewSmart(double viewStartBeat, double viewEndBeat) noexcept
+{
+    const double bpm = currentBpm_.load(std::memory_order_acquire);
+    const double sigStart = audioStore_.getSignalStartBeat(bpm);
+    const double sigEnd = juce::jmax(sigStart + 4.0, audioStore_.getSignalEndBeat(bpm));
+
+    double loopS = loopStartBeat_.load(std::memory_order_acquire);
+    double loopE = juce::jmax(loopS + 1.0, loopEndBeat_.load(std::memory_order_acquire));
+
+    const bool noOverlap = (loopE <= sigStart || loopS >= sigEnd);
+    if (audioStore_.hasAudio() && (!hasCustomLoopRange_ || noOverlap))
+    {
+        const double ovStart = juce::jmax(viewStartBeat, sigStart);
+        const double ovEnd = juce::jmin(viewEndBeat, sigEnd);
+        if (ovEnd - ovStart >= 1.0)
+        {
+            loopS = (viewStartBeat <= sigStart && viewEndBeat >= sigEnd) ? std::floor(sigStart) : ovStart;
+            loopE = (viewStartBeat <= sigStart && viewEndBeat >= sigEnd) ? std::ceil(sigEnd) : ovEnd;
+        }
+        else
+        {
+            loopS = std::floor(sigStart);
+            loopE = juce::jmax(loopS + 4.0, std::ceil(sigEnd));
+        }
+        loopStartBeat_.store(loopS, std::memory_order_release);
+        loopEndBeat_.store(loopE, std::memory_order_release);
+    }
+
+    const double curB = previewBeat_.load(std::memory_order_acquire);
+    if (curB < loopS || curB >= loopE)
+    {
+        previewBeat_.store(loopS, std::memory_order_release);
+        currentBeat_.store(loopS, std::memory_order_release);
+    }
+
+    previewPlaying_.store(true, std::memory_order_release);
 }
 
 void EffectizAudioProcessor::publishRegions()
@@ -416,7 +489,8 @@ bool EffectizAudioProcessor::loadAudioFile(const juce::File& file, juce::String&
     if (ok)
     {
         const double totalBeats = juce::jmax(4.0, audioStore_.getTotalDurationBeats(currentBpm_.load()));
-        setLoopRange(0.0, totalBeats);
+        hasCustomLoopRange_ = false;
+        setLoopRange(0.0, totalBeats, false);
         seekToBeat(0.0);
         reverseCacheDirty_.store(true, std::memory_order_release);
         uiStateVersion_.fetch_add(1, std::memory_order_release);
@@ -430,7 +504,8 @@ void EffectizAudioProcessor::clearAudio()
     audioStore_.clearAudio();
     engine_.invalidateReverseCache();
     seekToBeat(0.0);
-    setLoopRange(0.0, 16.0);
+    hasCustomLoopRange_ = false;
+    setLoopRange(0.0, 16.0, false);
     uiStateVersion_.fetch_add(1, std::memory_order_release);
 }
 

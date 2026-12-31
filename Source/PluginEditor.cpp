@@ -104,8 +104,7 @@ bool EffectizAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)
     {
-        audioProcessor_.togglePreviewPlaying();
-        waveformCanvas_.refreshToolbar();
+        waveformCanvas_.togglePreviewFromView();
         return true;
     }
     if (key == juce::KeyPress::deleteKey || key == juce::KeyPress::backspaceKey)
@@ -163,7 +162,14 @@ void EffectizAudioProcessorEditor::timerCallback()
         waveformCanvas_.refreshToolbar();
     }
 
-    if (audioProcessor_.isDawPlaying() || audioProcessor_.isPreviewPlaying() || toastFramesLeft_ > 0)
+    const bool nowPlaying = audioProcessor_.isDawPlaying() || audioProcessor_.isPreviewPlaying();
+    if (nowPlaying != lastPlayingState_)
+    {
+        lastPlayingState_ = nowPlaying;
+        waveformCanvas_.refreshToolbar();
+    }
+
+    if (nowPlaying || toastFramesLeft_ > 0)
         waveformCanvas_.repaint();
 
     if (toastFramesLeft_ > 0)
