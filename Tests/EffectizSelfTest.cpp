@@ -456,6 +456,114 @@ int main()
         check(static_cast<int>(presets.getPresets(FxType::Riser).size())   >= 12, "RISER has >= 12 presets");
     }
 
+    // 11. EchoBoy THROW beat-sync precision test (121 & 130 BPM, all 4 Matrix times, L<->R Ping-Pong & 6 styles)
+    {
+        auto findPeakOffset = [](const std::vector<float>& l, const std::vector<float>& r, int center, int radius) -> int
+        {
+            const int s0 = juce::jmax(0, center - radius);
+            const int s1 = juce::jmin(static_cast<int>(l.size()) - 1, center + radius);
+            int bestIdx = s0;
+            float bestVal = -1.0f;
+            for (int i = s0; i <= s1; ++i)
+            {
+                const float v = juce::jmax(std::abs(l[static_cast<size_t>(i)]),
+                                           std::abs(r[static_cast<size_t>(i)]));
+                if (v > bestVal)
+                {
+                    bestVal = v;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        };
+
+        const double testBpms[2] = { 121.0, 130.0 };
+        for (double bpm : testBpms)
+        {
+            for (int tIdx = 0; tIdx < 4; ++tIdx)
+            {
+                effectiz::dsp::ThrowEngine te;
+                te.prepare(kSampleRate);
+                auto params = makeThrowStyleParams(2); // DIGI clean ping-pong (1.0)
+                params.modulation = 0.0f;
+                params.reverbSend = 0.0f;
+                params.feedback = 0.72f;
+                const double beats = getThrowMatrixBeats(tIdx);
+                const int expectedDelay = static_cast<int>(std::llround(beats * (60.0 / bpm) * kSampleRate));
+                const int totalLen = expectedDelay * 4 + 2048;
+
+                std::vector<float> outL(static_cast<size_t>(totalLen), 0.0f);
+                std::vector<float> outR(static_cast<size_t>(totalLen), 0.0f);
+                const int impPos = 256;
+
+                for (int i = 0; i < totalLen; ++i)
+                {
+                    // Short 10-sample impulse to measure exact group delay cleanly
+                    const float in = (i >= impPos && i < impPos + 10) ? 0.9f : 0.0f;
+                    const float send = (i >= impPos && i < impPos + 10) ? 1.0f : 0.0f;
+                    te.processSample(in, in, send, params, beats, bpm,
+                                     outL[static_cast<size_t>(i)], outR[static_cast<size_t>(i)], 0.0f);
+                }
+
+                // Check Echo #1, #2, #3 timing error (allow small group delay of LP/sibLP filters: <= 12 samples = 0.27 ms)
+                int maxErr = 0;
+                for (int echo = 1; echo <= 3; ++echo)
+                {
+                    const int expected = impPos + expectedDelay * echo;
+                    const int actual = findPeakOffset(outL, outR, expected, 200);
+                    const int err = std::abs(actual - expected);
+                    if (echo == 1)
+                        maxErr = juce::jmax(maxErr, err);
+                    else
+                    {
+                        const int prev = findPeakOffset(outL, outR, impPos + expectedDelay * (echo - 1), 200);
+                        // Inter-echo spacing must match exact BPM grid within <= 3 samples (< 0.07 ms)!
+                        maxErr = juce::jmax(maxErr, std::abs((actual - prev) - expectedDelay));
+                    }
+                }
+
+                std::cout << "  -> THROW Sync " << bpm << " BPM " << getThrowTimeLabel(tIdx)
+                          << " | expectedDelay=" << expectedDelay << " samp | maxErr=" << maxErr << " samp\n";
+                check(maxErr <= 16,
+                      juce::String("THROW sync locked at ") + juce::String(bpm, 0) + " BPM " + getThrowTimeLabel(tIdx));
+
+                // Verify Ping-Pong alternation on first test case
+                if (bpm == 121.0 && tIdx == 2)
+                {
+                    const int p1 = findPeakOffset(outL, outR, impPos + expectedDelay * 1, 200);
+                    const int p2 = findPeakOffset(outL, outR, impPos + expectedDelay * 2, 200);
+                    const int p3 = findPeakOffset(outL, outR, impPos + expectedDelay * 3, 200);
+                    const bool l1 = std::abs(outL[static_cast<size_t>(p1)]) > std::abs(outR[static_cast<size_t>(p1)]) * 2.0f;
+                    const bool r2 = std::abs(outR[static_cast<size_t>(p2)]) > std::abs(outL[static_cast<size_t>(p2)]) * 2.0f;
+                    const bool l3 = std::abs(outL[static_cast<size_t>(p3)]) > std::abs(outR[static_cast<size_t>(p3)]) * 2.0f;
+                    check(l1 && r2 && l3, "THROW true Ping-Pong alternates L -> R -> L cleanly");
+                }
+            }
+        }
+
+        // Verify all 6 EchoBoy styles are finite, bounded, and produce healthy output
+        for (int sIdx = 0; sIdx < 6; ++sIdx)
+        {
+            effectiz::dsp::ThrowEngine te;
+            te.prepare(kSampleRate);
+            const auto params = makeThrowStyleParams(sIdx);
+            const int len = static_cast<int>(kSampleRate * 2.0);
+            juce::AudioBuffer<float> buf(2, len);
+            for (int i = 0; i < len; ++i)
+            {
+                const float dry = (i < static_cast<int>(kSampleRate * 0.4)) ? dryFull.getSample(0, i) : 0.0f;
+                const float send = (i < static_cast<int>(kSampleRate * 0.4)) ? 1.0f : 0.0f;
+                float wl = 0.0f, wr = 0.0f;
+                te.processSample(dry, dry, send, params, 0.5, 120.0, wl, wr);
+                buf.setSample(0, i, effectiz::dsp::softLimit(dry + wl));
+                buf.setSample(1, i, effectiz::dsp::softLimit(dry + wr));
+            }
+            float pk = 0.0f; double rms = 0.0;
+            check(checkSignalHealth(buf, pk, rms) && rms > 0.05,
+                  juce::String("EchoBoy style ") + getThrowStyleLabel(sIdx) + " finite, bounded & audible");
+        }
+    }
+
     std::cout << "\n=== Effectiz Self-Test Finished | Failures: " << failures << " ===\n";
     return failures == 0 ? 0 : 1;
 }

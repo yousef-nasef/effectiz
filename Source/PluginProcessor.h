@@ -159,7 +159,7 @@ private:
     // Active UI state
     effectiz::FxType selectedFx_ = effectiz::FxType::Throw;
     std::array<int, effectiz::kNumFxTypes> activePresetIdx_{};
-    int throwTimeIdx_ = 1;  // 1/8.
+    int throwTimeIdx_ = 2;  // 1/4 quarter note default (locks right on the beat!)
     int throwStyleIdx_ = 0; // TAPE
     bool snapEnabled_ = true;
     double snapBeats_ = 0.5; // 1/8

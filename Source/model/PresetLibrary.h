@@ -139,29 +139,29 @@ inline ThrowParams makeThrowStyleParams(int styleIdx) noexcept
     ThrowParams p;
     switch (juce::jlimit(0, 5, styleIdx))
     {
-        case 0: // TAPE
-            p.feedback = 0.52f; p.lowCutHz = 260.0f; p.highCutHz = 3600.0f;
-            p.drive = 0.30f; p.reverbSend = 0.16f; p.pingPong = 0.35f; p.modulation = 0.22f;
+        case 0: // TAPE (EchoBoy Studio Tape)
+            p.feedback = 0.54f; p.lowCutHz = 280.0f; p.highCutHz = 3400.0f;
+            p.drive = 0.34f; p.reverbSend = 0.14f; p.pingPong = 0.40f; p.modulation = 0.18f;
             break;
-        case 1: // ANLG
-            p.feedback = 0.48f; p.lowCutHz = 200.0f; p.highCutHz = 2800.0f;
-            p.drive = 0.38f; p.reverbSend = 0.10f; p.pingPong = 0.25f; p.modulation = 0.14f;
+        case 1: // ANLG (Memory Man BBD Analog)
+            p.feedback = 0.50f; p.lowCutHz = 220.0f; p.highCutHz = 2600.0f;
+            p.drive = 0.42f; p.reverbSend = 0.10f; p.pingPong = 0.30f; p.modulation = 0.24f;
             break;
-        case 2: // DIGI
-            p.feedback = 0.44f; p.lowCutHz = 120.0f; p.highCutHz = 11500.0f;
-            p.drive = 0.04f; p.reverbSend = 0.05f; p.pingPong = 0.65f; p.modulation = 0.02f;
+        case 2: // DIGI (Crisp Studio Ping-Pong)
+            p.feedback = 0.46f; p.lowCutHz = 160.0f; p.highCutHz = 9500.0f;
+            p.drive = 0.06f; p.reverbSend = 0.06f; p.pingPong = 1.00f; p.modulation = 0.04f;
             break;
-        case 3: // PHONE
-            p.feedback = 0.50f; p.lowCutHz = 560.0f; p.highCutHz = 2500.0f;
-            p.drive = 0.46f; p.reverbSend = 0.12f; p.pingPong = 0.20f; p.modulation = 0.08f;
+        case 3: // PHONE (Telephone Radio Echo)
+            p.feedback = 0.52f; p.lowCutHz = 560.0f; p.highCutHz = 2400.0f;
+            p.drive = 0.52f; p.reverbSend = 0.12f; p.pingPong = 0.35f; p.modulation = 0.08f;
             break;
-        case 4: // SPACE
-            p.feedback = 0.62f; p.lowCutHz = 240.0f; p.highCutHz = 6800.0f;
-            p.drive = 0.10f; p.reverbSend = 0.68f; p.pingPong = 0.85f; p.modulation = 0.28f;
+        case 4: // SPACE (RE-201 Space Echo)
+            p.feedback = 0.62f; p.lowCutHz = 240.0f; p.highCutHz = 5800.0f;
+            p.drive = 0.22f; p.reverbSend = 0.66f; p.pingPong = 0.90f; p.modulation = 0.28f;
             break;
-        case 5: // DARK
-            p.feedback = 0.56f; p.lowCutHz = 160.0f; p.highCutHz = 1550.0f;
-            p.drive = 0.22f; p.reverbSend = 0.42f; p.pingPong = 0.55f; p.modulation = 0.18f;
+        case 5: // DARK (Dark Velvet Tape)
+            p.feedback = 0.58f; p.lowCutHz = 180.0f; p.highCutHz = 1650.0f;
+            p.drive = 0.28f; p.reverbSend = 0.36f; p.pingPong = 0.65f; p.modulation = 0.20f;
             break;
         default: break;
     }
@@ -349,28 +349,28 @@ private:
     void populateFactoryPresets()
     {
         // THROW (20 non-matrix presets + interactive 4x6 CLASSIC matrix = 44 options!)
-        addThrow("Tight Slap",     "SLAP",    { 0.22f, 280.0f, 5200.0f, 0.14f, 0.08f, 0.35f, 0.05f, 0.25f });
-        addThrow("Wide Slap",      "SLAP",    { 0.30f, 220.0f, 6800.0f, 0.12f, 0.14f, 0.90f, 0.12f, 0.33f });
-        addThrow("Vintage Slap",   "SLAP",    { 0.28f, 340.0f, 2900.0f, 0.36f, 0.16f, 0.20f, 0.20f, 0.28f });
+        addThrow("Tight Slap",     "SLAP",    { 0.22f, 280.0f, 5200.0f, 0.16f, 0.08f, 0.35f, 0.05f, 0.125f });
+        addThrow("Wide Slap",      "SLAP",    { 0.30f, 220.0f, 6400.0f, 0.14f, 0.14f, 0.90f, 0.12f, 0.25f });
+        addThrow("Vintage Slap",   "SLAP",    { 0.28f, 340.0f, 2900.0f, 0.38f, 0.16f, 0.20f, 0.20f, 0.1875f });
         addThrow("Dirty Slap",     "SLAP",    { 0.35f, 520.0f, 2400.0f, 0.55f, 0.10f, 0.45f, 0.15f, 0.25f });
-        addThrow("Crisp 1/16",     "SLAP",    { 0.18f, 320.0f, 9200.0f, 0.05f, 0.06f, 0.55f, 0.04f, 0.25f });
-        addThrow("Phone Slap",     "SLAP",    { 0.32f, 620.0f, 2300.0f, 0.48f, 0.12f, 0.35f, 0.08f, 0.33f });
+        addThrow("Crisp 1/16",     "SLAP",    { 0.18f, 320.0f, 8800.0f, 0.06f, 0.06f, 0.55f, 0.04f, 0.25f });
+        addThrow("Phone Slap",     "SLAP",    { 0.32f, 620.0f, 2300.0f, 0.50f, 0.12f, 0.35f, 0.08f, 0.25f });
 
-        addThrow("Hall Throw",     "VERB",    { 0.52f, 260.0f, 6200.0f, 0.08f, 0.78f, 0.65f, 0.16f, 1.00f });
-        addThrow("Plate Throw",    "VERB",    { 0.46f, 340.0f, 8200.0f, 0.10f, 0.68f, 0.75f, 0.12f, 0.75f });
-        addThrow("Shimmer Throw",  "VERB",    { 0.58f, 300.0f, 9500.0f, 0.05f, 0.85f, 0.85f, 0.28f, 1.00f });
-        addThrow("Cathedral",      "VERB",    { 0.68f, 200.0f, 4400.0f, 0.08f, 0.92f, 0.80f, 0.24f, 2.00f });
-        addThrow("Dark Cave",      "VERB",    { 0.62f, 180.0f, 2200.0f, 0.18f, 0.88f, 0.72f, 0.20f, 1.50f });
-        addThrow("Airy Cloud",     "VERB",    { 0.54f, 420.0f, 11000.0f,0.04f, 0.90f, 0.95f, 0.30f, 1.00f });
+        addThrow("Hall Throw",     "VERB",    { 0.52f, 260.0f, 5800.0f, 0.12f, 0.78f, 0.65f, 0.16f, 1.00f });
+        addThrow("Plate Throw",    "VERB",    { 0.46f, 340.0f, 7600.0f, 0.12f, 0.68f, 0.75f, 0.12f, 0.75f });
+        addThrow("Shimmer Throw",  "VERB",    { 0.58f, 300.0f, 8800.0f, 0.08f, 0.85f, 0.85f, 0.28f, 1.00f });
+        addThrow("Cathedral",      "VERB",    { 0.68f, 200.0f, 4200.0f, 0.10f, 0.92f, 0.80f, 0.24f, 2.00f });
+        addThrow("Dark Cave",      "VERB",    { 0.62f, 180.0f, 2200.0f, 0.22f, 0.88f, 0.72f, 0.20f, 1.50f });
+        addThrow("Airy Cloud",     "VERB",    { 0.54f, 420.0f, 9800.0f, 0.06f, 0.90f, 0.95f, 0.30f, 1.00f });
 
-        addThrow("Ping Pong 1/8",  "SPECIAL", { 0.54f, 240.0f, 6000.0f, 0.14f, 0.18f, 1.00f, 0.10f, 0.50f });
-        addThrow("Ping Pong 1/4",  "SPECIAL", { 0.56f, 240.0f, 5600.0f, 0.16f, 0.26f, 1.00f, 0.12f, 1.00f });
-        addThrow("Dotted Space",   "SPECIAL", { 0.60f, 220.0f, 6500.0f, 0.12f, 0.58f, 0.92f, 0.26f, 0.75f });
-        addThrow("Reverse Echo",   "SPECIAL", { 0.55f, 320.0f, 4200.0f, 0.20f, 0.48f, 0.75f, 0.30f, 1.50f });
-        addThrow("Dub Wash",       "SPECIAL", { 0.76f, 300.0f, 2100.0f, 0.42f, 0.45f, 0.82f, 0.34f, 1.00f });
-        addThrow("Triplet Bounce", "SPECIAL", { 0.52f, 280.0f, 6200.0f, 0.14f, 0.24f, 0.95f, 0.10f, 0.667f });
-        addThrow("Cassette Tail",  "SPECIAL", { 0.64f, 360.0f, 3100.0f, 0.38f, 0.32f, 0.60f, 0.42f, 0.75f });
-        addThrow("Mega Tail 1/2",  "SPECIAL", { 0.72f, 220.0f, 4800.0f, 0.12f, 0.64f, 0.88f, 0.20f, 2.00f });
+        addThrow("Ping Pong 1/8",  "SPECIAL", { 0.54f, 240.0f, 5600.0f, 0.18f, 0.18f, 1.00f, 0.10f, 0.50f });
+        addThrow("Ping Pong 1/4",  "SPECIAL", { 0.56f, 240.0f, 5200.0f, 0.20f, 0.26f, 1.00f, 0.12f, 1.00f });
+        addThrow("Dotted Space",   "SPECIAL", { 0.60f, 220.0f, 5800.0f, 0.16f, 0.58f, 0.92f, 0.26f, 0.75f });
+        addThrow("Reverse Echo",   "SPECIAL", { 0.55f, 320.0f, 4000.0f, 0.22f, 0.48f, 0.75f, 0.28f, 1.50f });
+        addThrow("Dub Wash",       "SPECIAL", { 0.76f, 300.0f, 2100.0f, 0.44f, 0.45f, 0.82f, 0.34f, 1.00f });
+        addThrow("Triplet Bounce", "SPECIAL", { 0.52f, 280.0f, 5800.0f, 0.16f, 0.24f, 0.95f, 0.10f, 1.0f / 3.0f });
+        addThrow("Cassette Tail",  "SPECIAL", { 0.64f, 360.0f, 3000.0f, 0.40f, 0.32f, 0.60f, 0.38f, 0.75f });
+        addThrow("Mega Tail 1/2",  "SPECIAL", { 0.72f, 220.0f, 4600.0f, 0.16f, 0.64f, 0.88f, 0.20f, 2.00f });
 
         // REVERSE (14 presets)
         addReverse("Starting Point",  "SHORT",  { 1.0f, 0.62f, 0.58f, 0.42f, 0.00f, 0.82f });

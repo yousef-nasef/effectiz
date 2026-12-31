@@ -222,11 +222,11 @@ public:
                 }
             }
 
-            // 6. THROW (delay send with naturally ringing tail after region ends)
+            // 6. THROW (EchoBoy-grade tempo-locked delay send with vocal auto-ducking & tail)
             {
                 const auto* r = active[static_cast<size_t>(FxType::Throw)];
                 ThrowParams p;
-                double delayBeats = 0.75;
+                double delayBeats = 1.0;
                 float sendAmt = 0.0f;
 
                 if (r != nullptr)
@@ -239,17 +239,20 @@ public:
                         const int pIdx = r->presetIndex >= 100 ? (r->presetIndex - 100) : r->presetIndex;
                         lastThrowParams_ = presets.getPresetOrDefault(FxType::Throw, pIdx).throwP;
                     }
-                    sendAmt = static_cast<float>(activeEnv[static_cast<size_t>(FxType::Throw)])
-                            * effectiveMix(FxType::Throw);
+                    // Send by region envelope only (apply Mix cleanly once at wet return!)
+                    sendAmt = static_cast<float>(activeEnv[static_cast<size_t>(FxType::Throw)]);
                 }
 
                 p = lastThrowParams_;
                 delayBeats = lastThrowBeats_;
                 float thL = 0.0f, thR = 0.0f;
-                throwEngine_.processSample(curL, curR, sendAmt, p, delayBeats, safeBpm, thL, thR);
-                const float globalThrowMix = juce::jlimit(0.0f, 1.0f, moduleMix[static_cast<size_t>(FxType::Throw)]);
-                curL += thL * globalThrowMix * 0.85f;
-                curR += thR * globalThrowMix * 0.85f;
+                const float dryPeak = juce::jmax(std::abs(dryL), std::abs(dryR));
+                throwEngine_.processSample(curL, curR, sendAmt, p, delayBeats, safeBpm, thL, thR, dryPeak);
+                const float throwMix = (r != nullptr)
+                                     ? effectiveMix(FxType::Throw)
+                                     : juce::jlimit(0.0f, 1.0f, moduleMix[static_cast<size_t>(FxType::Throw)]);
+                curL += thL * throwMix * 0.90f;
+                curR += thR * throwMix * 0.90f;
             }
 
             // 7. RISER (Vocal Riser: true lookahead reverse-reverb swell + opening LP + FX, or live fallback)
