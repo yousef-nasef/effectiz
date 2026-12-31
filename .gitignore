@@ -1,0 +1,21 @@
+# Build outputs
+build/
+dist/
+
+# External dependencies (clone JUCE into external/JUCE)
+external/JUCE/
+
+# Packaged binaries & archives
+*.zip
+*.vst3
+*.exe
+
+# IDE & local config files
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln.docstates
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db
