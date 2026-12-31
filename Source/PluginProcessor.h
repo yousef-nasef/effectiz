@@ -139,10 +139,12 @@ private:
     void updateActiveRegionsPreset(effectiz::FxType type, int presetIdx);
     std::array<float, effectiz::kNumFxTypes> readModuleMixParams() const noexcept;
     float readOutputGainLinear() const noexcept;
+    float readThrowFeedback() const noexcept;
 
     juce::AudioProcessorValueTreeState apvts_;
     std::array<std::atomic<float>*, effectiz::kNumFxTypes> mixParams_{};
     std::atomic<float>* outputGainDbParam_ = nullptr;
+    std::atomic<float>* throwFeedbackParam_ = nullptr;
 
     effectiz::TimelineAudioStore audioStore_;
     effectiz::PresetLibrary presetLibrary_;

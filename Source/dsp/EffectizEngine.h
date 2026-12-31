@@ -70,7 +70,8 @@ public:
                       const std::array<float, kNumFxTypes>& moduleMix,
                       float outputGainLinear,
                       bool useReverseCache = false,
-                      int64_t startTimelineSample = 0) noexcept
+                      int64_t startTimelineSample = 0,
+                      float throwFeedbackOverride = -1.0f) noexcept
     {
         const int numSamples = buffer.getNumSamples();
         const int numCh = buffer.getNumChannels();
@@ -244,6 +245,8 @@ public:
                 }
 
                 p = lastThrowParams_;
+                if (throwFeedbackOverride >= 0.0f)
+                    p.feedback = juce::jlimit(0.0f, 0.90f, throwFeedbackOverride);
                 delayBeats = lastThrowBeats_;
                 float thL = 0.0f, thR = 0.0f;
                 const float dryPeak = juce::jmax(std::abs(dryL), std::abs(dryR));
@@ -308,7 +311,8 @@ public:
                                    float outputGainLinear,
                                    double bpm,
                                    const juce::File& outFile,
-                                   juce::String& errorOut)
+                                   juce::String& errorOut,
+                                   float throwFeedbackOverride = -1.0f)
     {
         if (!store.hasAudio())
         {
@@ -359,7 +363,7 @@ public:
 
             const double blockStartBeat = (static_cast<double>(pos) / sr) * (safeBpm / 60.0);
             offline.processBlock(block, blockStartBeat, safeBpm, snapshot, presets,
-                                 moduleMix, outputGainLinear, true, pos);
+                                 moduleMix, outputGainLinear, true, pos, throwFeedbackOverride);
             writer->writeFromAudioSampleBuffer(block, 0, n);
         }
 

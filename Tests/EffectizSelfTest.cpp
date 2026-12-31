@@ -562,6 +562,65 @@ int main()
             check(checkSignalHealth(buf, pk, rms) && rms > 0.05,
                   juce::String("EchoBoy style ") + getThrowStyleLabel(sIdx) + " finite, bounded & audible");
         }
+
+        // Regression check: user Throw Feedback control (0% vs 80%) via EffectizEngine
+        {
+            auto runWithFeedback = [&](float fbOverride, double& tailRmsOut) -> bool
+            {
+                const int totalLen = static_cast<int>(kSampleRate * 3.0);
+                juce::AudioBuffer<float> buf(2, totalLen);
+                buf.clear();
+                const int burstLen = static_cast<int>(kSampleRate * 0.25);
+                for (int i = 0; i < burstLen; ++i)
+                {
+                    const float s = dryFull.getSample(0, i);
+                    buf.setSample(0, i, s);
+                    buf.setSample(1, i, s);
+                }
+
+                RegionSnapshot snap;
+                FxRegion reg;
+                reg.id = 777;
+                reg.type = FxType::Throw;
+                reg.startBeat = 0.0;
+                reg.endBeat = 1.0;
+                reg.throwTimeIdx = 0; // 1/8 = 0.25s @ 120 BPM
+                reg.throwStyleIdx = 2; // DIGI
+                snap.add(reg);
+
+                effectiz::dsp::EffectizEngine eng;
+                eng.prepare(kSampleRate);
+                constexpr int kBlk = 256;
+                for (int pos = 0; pos < totalLen; pos += kBlk)
+                {
+                    const int n = juce::jmin(kBlk, totalLen - pos);
+                    juce::AudioBuffer<float> view(buf.getArrayOfWritePointers(), 2, pos, n);
+                    const double sb = (static_cast<double>(pos) / kSampleRate) * (120.0 / 60.0);
+                    eng.processBlock(view, sb, 120.0, snap, presets, fullMix, 1.0f, false, pos, fbOverride);
+                }
+
+                // Measure late tail RMS (1.0s .. 2.5s) well after Echo #1
+                const int tStart = static_cast<int>(kSampleRate * 1.0);
+                const int tEnd   = static_cast<int>(kSampleRate * 2.5);
+                double sumSq = 0.0;
+                for (int i = tStart; i < tEnd; ++i)
+                {
+                    const double l = buf.getSample(0, i);
+                    const double r = buf.getSample(1, i);
+                    sumSq += 0.5 * (l * l + r * r);
+                }
+                tailRmsOut = std::sqrt(sumSq / juce::jmax(1, tEnd - tStart));
+                float pk = 0.0f; double rms = 0.0;
+                return checkSignalHealth(buf, pk, rms);
+            };
+
+            double tail0 = 0.0, tail80 = 0.0;
+            const bool h0  = runWithFeedback(0.0f, tail0);
+            const bool h80 = runWithFeedback(0.80f, tail80);
+            std::cout << "  -> THROW Feedback Override | tail0%=" << tail0 << " tail80%=" << tail80 << "\n";
+            check(h0 && h80 && tail80 > tail0 * 3.0,
+                  "THROW Feedback control (0% vs 80%) strongly controls echo tail length");
+        }
     }
 
     std::cout << "\n=== Effectiz Self-Test Finished | Failures: " << failures << " ===\n";

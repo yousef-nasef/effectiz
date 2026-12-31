@@ -19,6 +19,16 @@ public:
         viewport_.getVerticalScrollBar().setColour(juce::ScrollBar::thumbColourId, Palette::borderBright);
         addAndMakeVisible(viewport_);
 
+        throwFeedbackSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+        throwFeedbackSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        throwFeedbackSlider_.setColour(juce::Slider::trackColourId, getFxColour(FxType::Throw));
+        throwFeedbackSlider_.setTooltip("Throw Delay Feedback (0% - 90%) — DAW automatable!");
+        throwFeedbackSlider_.onValueChange = [this] { repaint(); };
+        addAndMakeVisible(throwFeedbackSlider_);
+
+        throwFeedbackAttachment_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+            processor_.getAPVTS(), "throw_feedback", throwFeedbackSlider_);
+
         saveButton_.setButtonText("+ SAVE CURRENT");
         saveButton_.setColour(juce::TextButton::buttonColourId, Palette::bgCard);
         saveButton_.setTooltip("Save current settings as a custom favorite preset");
@@ -101,8 +111,30 @@ public:
             const auto selectedText = juce::String("Active: ")
                 + getThrowTimeLabel(processor_.getThrowTimeIdx()) + "  "
                 + getThrowStyleLabel(processor_.getThrowStyleIdx());
-            g.drawText(selectedText, 14, matrixTop_ + 4 * (matrixCellH_ + matrixGap_) + 8,
+            g.drawText(selectedText, 14, matrixTop_ + 4 * (matrixCellH_ + matrixGap_) + 6,
                        getWidth() - 28, 18, juce::Justification::centred);
+        }
+
+        // Sleek Throw FEEDBACK control card directly above + SAVE CURRENT
+        if (fx == FxType::Throw)
+        {
+            const auto cardRect = throwFeedbackCardRect_.toFloat();
+            g.setColour(Palette::bgCard);
+            g.fillRoundedRectangle(cardRect, 8.0f);
+            g.setColour(getFxColour(FxType::Throw).withAlpha(0.55f));
+            g.drawRoundedRectangle(cardRect.reduced(0.5f), 8.0f, 1.0f);
+
+            g.setColour(getFxColour(FxType::Throw));
+            g.setFont(makeFont(10.0f, true));
+            g.drawText("FEEDBACK", throwFeedbackCardRect_.getX() + 10, throwFeedbackCardRect_.getY() + 6,
+                       90, 14, juce::Justification::centredLeft);
+
+            const int fbPct = juce::roundToInt(throwFeedbackSlider_.getValue() * 100.0);
+            g.setColour(Palette::textPrimary);
+            g.setFont(makeFont(10.5f, true));
+            g.drawText(juce::String(fbPct) + "%",
+                       throwFeedbackCardRect_.getRight() - 50, throwFeedbackCardRect_.getY() + 6,
+                       40, 14, juce::Justification::centredRight);
         }
     }
 
@@ -244,13 +276,25 @@ private:
 
         saveButton_.setBounds(12, h - 40, w - 24, 28);
 
+        const bool isThrow = (processor_.getSelectedFx() == FxType::Throw);
+        throwFeedbackSlider_.setVisible(isThrow);
+        int bottomReserve = 48;
+        if (isThrow)
+        {
+            throwFeedbackCardRect_ = { 12, h - 98, w - 24, 50 };
+            throwFeedbackSlider_.setBounds(throwFeedbackCardRect_.getX() + 10,
+                                           throwFeedbackCardRect_.getY() + 24,
+                                           throwFeedbackCardRect_.getWidth() - 20, 20);
+            bottomReserve = 106;
+        }
+
         if (showingThrowMatrix())
         {
             matrixLeft_ = 48;
             matrixTop_ = 98;
             matrixGap_ = 5;
             matrixCellW_ = juce::jmax(18, (w - matrixLeft_ - 14 - matrixGap_ * 5) / 6);
-            matrixCellH_ = juce::jmax(22, juce::jmin(34, (h - matrixTop_ - 90) / 4));
+            matrixCellH_ = juce::jmax(22, juce::jmin(34, (h - matrixTop_ - bottomReserve - 26) / 4));
             for (int r = 0; r < 4; ++r)
             {
                 for (int c = 0; c < 6; ++c)
@@ -271,7 +315,7 @@ private:
             const int vpX = 10;
             const int vpY = 74;
             const int vpW = w - 20;
-            const int vpH = juce::jmax(40, h - vpY - 48);
+            const int vpH = juce::jmax(40, h - vpY - bottomReserve);
             viewport_.setBounds(vpX, vpY, vpW, vpH);
 
             const int contentW = juce::jmax(120, vpW - 10);
@@ -328,6 +372,9 @@ private:
     juce::OwnedArray<juce::TextButton> presetButtons_;
     juce::OwnedArray<juce::TextButton> favButtons_;
     juce::OwnedArray<juce::TextButton> matrixButtons_;
+    juce::Slider throwFeedbackSlider_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> throwFeedbackAttachment_;
+    juce::Rectangle<int> throwFeedbackCardRect_;
     juce::TextButton saveButton_;
 
     int matrixLeft_ = 48;

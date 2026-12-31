@@ -14,6 +14,7 @@ EffectizAudioProcessor::EffectizAudioProcessor()
         activePresetIdx_[static_cast<size_t>(i)] = 0;
     }
     outputGainDbParam_ = apvts_.getRawParameterValue("output_gain_db");
+    throwFeedbackParam_ = apvts_.getRawParameterValue("throw_feedback");
 
     // Seed initial undo snapshot (empty state)
     pushUndoSnapshot();
@@ -43,6 +44,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout EffectizAudioProcessor::crea
         juce::NormalisableRange<float>(-24.0f, 6.0f, 0.1f),
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "throw_feedback", 1 },
+        "Throw Feedback",
+        juce::NormalisableRange<float>(0.0f, 0.90f, 0.005f),
+        0.54f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
 
     return { params.begin(), params.end() };
 }
@@ -93,6 +101,12 @@ float EffectizAudioProcessor::readOutputGainLinear() const noexcept
 {
     const float db = outputGainDbParam_ ? outputGainDbParam_->load(std::memory_order_relaxed) : 0.0f;
     return juce::Decibels::decibelsToGain(juce::jlimit(-24.0f, 6.0f, db));
+}
+
+float EffectizAudioProcessor::readThrowFeedback() const noexcept
+{
+    const float fb = throwFeedbackParam_ ? throwFeedbackParam_->load(std::memory_order_relaxed) : 0.54f;
+    return juce::jlimit(0.0f, 0.90f, fb);
 }
 
 void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -205,7 +219,7 @@ void EffectizAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
 
         const bool useRevCache = !capturingNow && audioStore_.hasAudio();
         engine_.processBlock(buffer, startBeat, bpm, snapshot, presetLibrary_,
-                             moduleMix, outGain, useRevCache, startTimelineSample);
+                             moduleMix, outGain, useRevCache, startTimelineSample, readThrowFeedback());
 
         const double blockBeats = (static_cast<double>(numSamples) / sampleRate_) * (bpm / 60.0);
         double nextBeat = startBeat + blockBeats;
@@ -469,6 +483,13 @@ void EffectizAudioProcessor::updateActiveRegionsPreset(effectiz::FxType type, in
 void EffectizAudioProcessor::setActivePresetIndex(effectiz::FxType type, int index)
 {
     activePresetIdx_[static_cast<size_t>(type)] = juce::jmax(0, index);
+    if (type == effectiz::FxType::Throw)
+    {
+        const int pIdx = (index >= 100) ? (index - 100) : index;
+        const float presetFb = presetLibrary_.getPresetOrDefault(effectiz::FxType::Throw, pIdx).throwP.feedback;
+        if (auto* param = apvts_.getParameter("throw_feedback"))
+            param->setValueNotifyingHost(param->convertTo0to1(juce::jlimit(0.0f, 0.90f, presetFb)));
+    }
     updateActiveRegionsPreset(type, activePresetIdx_[static_cast<size_t>(type)]);
     uiStateVersion_.fetch_add(1, std::memory_order_release);
 }
@@ -478,6 +499,10 @@ void EffectizAudioProcessor::setThrowMatrixSelection(int timeIdx, int styleIdx)
     throwTimeIdx_ = juce::jlimit(0, 3, timeIdx);
     throwStyleIdx_ = juce::jlimit(0, 5, styleIdx);
     activePresetIdx_[static_cast<size_t>(effectiz::FxType::Throw)] = 0; // matrix mode
+
+    const float styleFb = effectiz::makeThrowStyleParams(throwStyleIdx_).feedback;
+    if (auto* param = apvts_.getParameter("throw_feedback"))
+        param->setValueNotifyingHost(param->convertTo0to1(juce::jlimit(0.0f, 0.90f, styleFb)));
 
     bool changed = false;
     for (auto& r : uiRegions_)
@@ -531,7 +556,7 @@ bool EffectizAudioProcessor::exportProcessedWav(const juce::File& targetFile, ju
     return effectiz::dsp::EffectizEngine::renderOfflineToWav(
         audioStore_, snap, presetLibrary_, readModuleMixParams(),
         readOutputGainLinear(), currentBpm_.load(std::memory_order_acquire),
-        targetFile, errorOut);
+        targetFile, errorOut, readThrowFeedback());
 }
 
 void EffectizAudioProcessor::serviceBackgroundTasks()

@@ -108,7 +108,7 @@ public:
 
     void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                           float sliderPos, float /*minSliderPos*/, float /*maxSliderPos*/,
-                          const juce::Slider::SliderStyle style, juce::Slider& /*slider*/) override
+                          const juce::Slider::SliderStyle style, juce::Slider& slider) override
     {
         if (style != juce::Slider::LinearHorizontal)
             return;
@@ -122,7 +122,10 @@ public:
         g.fillRoundedRectangle(left, cy - trackH * 0.5f, right - left, trackH, 2.0f);
 
         const float fillW = juce::jlimit(0.0f, right - left, sliderPos - left);
-        g.setColour(juce::Colour(0xFF4CA8FF));
+        auto fillCol = slider.findColour(juce::Slider::trackColourId);
+        if (fillCol.isTransparent())
+            fillCol = juce::Colour(0xFF4CA8FF);
+        g.setColour(fillCol);
         g.fillRoundedRectangle(left, cy - trackH * 0.5f, fillW, trackH, 2.0f);
 
         g.setColour(juce::Colours::white);
